@@ -19,7 +19,13 @@ function isSameOrigin(url) {
 
 function isNetworkOnly(url) {
   // /health не кэшируем: закэшированный 200 скрыл бы недоступный процесс.
-  return url.pathname === HASHES_URL || url.pathname === '/sw.js' || url.pathname === '/health';
+  // Манифест зависит от языка запроса: кэш по URL отдал бы чужой start_url.
+  return (
+    url.pathname === HASHES_URL ||
+    url.pathname === '/sw.js' ||
+    url.pathname === '/health' ||
+    url.pathname === '/manifest.webmanifest'
+  );
 }
 
 function hasLocalePrefix(pathname) {

@@ -41,6 +41,7 @@ export async function generateMetadata({ params }: LayoutProps<'/[locale]'>): Pr
   return {
     title: { default: title, template: `%s | ${title}` },
     description: t('description'),
+    manifest: '/manifest.webmanifest',
     appleWebApp: {
       capable: true,
       title,
