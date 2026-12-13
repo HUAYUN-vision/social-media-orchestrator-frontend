@@ -1,0 +1,21 @@
+.nav {
+  display: flex;
+  gap: 8px;
+}
+
+.link {
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  font-size: 0.875rem;
+}
+
+.link:hover {
+  background: var(--color-surface-hover);
+}
+
+.link[aria-current='page'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}

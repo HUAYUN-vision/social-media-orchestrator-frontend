@@ -1,0 +1,111 @@
+'use client';
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+import { indexedDbStore } from './indexed-db';
+import { enqueueKey, loadLocalFirst } from './sync';
+import type { LoadSource, LocalStateStore } from './types';
+
+export type UseLocalFirstOptions<T> = {
+  store?: LocalStateStore;
+  /** После локальной записи отправляет значение на сервер. Ответ снова пишется в IndexedDB. */
+  pushRemote?: (value: T) => Promise<T>;
+};
+
+type RecordState<T> = {
+  key: string;
+  value: T;
+  source: LoadSource;
+  updatedAt: number;
+};
+
+type PhaseState = {
+  key: string;
+  pending: boolean;
+  error: unknown;
+};
+
+/**
+ * Значение сначала берётся из IndexedDB, затем обновляется с сервера.
+ * `save` пишет в IndexedDB сразу, не дожидаясь сети.
+ */
+export function useLocalFirst<T>(key: string, fetchRemote: () => Promise<T>, options?: UseLocalFirstOptions<T>) {
+  const store = options?.store ?? indexedDbStore;
+  const fetchRemoteRef = useRef(fetchRemote);
+  const pushRemoteRef = useRef(options?.pushRemote);
+  const requestId = useRef(0);
+
+  useLayoutEffect(() => {
+    fetchRemoteRef.current = fetchRemote;
+    pushRemoteRef.current = options?.pushRemote;
+  }, [fetchRemote, options?.pushRemote]);
+
+  const [record, setRecord] = useState<RecordState<T> | null>(null);
+  const [phase, setPhase] = useState<PhaseState>({ key: '', pending: true, error: null });
+
+  const visible = record?.key === key ? record : null;
+  const pending = phase.key !== key || phase.pending;
+  const error = phase.key === key ? phase.error : null;
+
+  useEffect(() => {
+    const id = ++requestId.current;
+    const isCurrent = () => requestId.current === id;
+
+    void loadLocalFirst({
+      key,
+      store,
+      fetchRemote: () => fetchRemoteRef.current(),
+      isCurrent,
+      onSnapshot: (snapshot) => {
+        if (!isCurrent()) return;
+        setRecord({ key, value: snapshot.value, source: snapshot.source, updatedAt: snapshot.updatedAt });
+      },
+    }).then((result) => {
+      if (!isCurrent()) return;
+      setPhase({ key, pending: false, error: result.error });
+    });
+  }, [key, store]);
+
+  const save = useCallback(
+    async (next: T) => {
+      const id = ++requestId.current;
+      const isCurrent = () => requestId.current === id;
+
+      await enqueueKey(key, async () => {
+        const saved = await store.write(key, next);
+        if (!isCurrent()) return;
+        setRecord({ key, value: saved.value, source: 'local', updatedAt: saved.updatedAt });
+        setPhase({ key, pending: false, error: null });
+      });
+      if (!isCurrent()) return;
+
+      const pushRemote = pushRemoteRef.current;
+      if (!pushRemote) return;
+
+      try {
+        const remote = await pushRemote(next);
+        if (!isCurrent()) return;
+        await enqueueKey(key, async () => {
+          if (!isCurrent()) return;
+          const synced = await store.write(key, remote);
+          if (!isCurrent()) return;
+          setRecord({ key, value: synced.value, source: 'remote', updatedAt: synced.updatedAt });
+          setPhase({ key, pending: false, error: null });
+        });
+      } catch (caught) {
+        if (!isCurrent()) return;
+        setPhase({ key, pending: false, error: caught });
+      }
+    },
+    [key, store],
+  );
+
+  return {
+    value: visible?.value,
+    source: visible?.source ?? null,
+    updatedAt: visible?.updatedAt ?? null,
+    error,
+    pending,
+    save,
+  };
+}

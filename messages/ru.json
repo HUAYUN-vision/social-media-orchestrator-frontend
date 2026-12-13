@@ -1,0 +1,28 @@
+{
+  "Metadata": {
+    "title": "Next Template",
+    "description": "Стартовый шаблон Next.js с PWA, i18n и строгим TypeScript"
+  },
+  "HomePage": {
+    "title": "Next Template",
+    "description": "Переиспользуемый шаблон: TypeScript, CSS Modules, next-intl и PWA со stale-while-revalidate.",
+    "replaceIcon": "Знак на вкладке и в шапке — src/shared/assets/app-icon-solid.png. Квадратные иконки PWA — app-icon.png."
+  },
+  "LocaleSwitcher": {
+    "label": "Язык",
+    "ru": "Русский",
+    "en": "English"
+  },
+  "NotFound": {
+    "title": "Страница не найдена",
+    "backHome": "Вернуться на главную"
+  },
+  "Error": {
+    "title": "Что-то пошло не так",
+    "retry": "Попробовать снова",
+    "reference": "Код: {digest}"
+  },
+  "Loading": {
+    "label": "Загрузка…"
+  }
+}

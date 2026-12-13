@@ -1,0 +1,28 @@
+{
+  "Metadata": {
+    "title": "Next Template",
+    "description": "A Next.js starter with PWA, i18n, and strict TypeScript"
+  },
+  "HomePage": {
+    "title": "Next Template",
+    "description": "A reusable starter: TypeScript, CSS Modules, next-intl, and a stale-while-revalidate PWA.",
+    "replaceIcon": "The tab and header use src/shared/assets/app-icon-solid.png. Square PWA icons come from app-icon.png."
+  },
+  "LocaleSwitcher": {
+    "label": "Language",
+    "ru": "Русский",
+    "en": "English"
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "backHome": "Back to home"
+  },
+  "Error": {
+    "title": "Something went wrong",
+    "retry": "Try again",
+    "reference": "Reference: {digest}"
+  },
+  "Loading": {
+    "label": "Loading…"
+  }
+}

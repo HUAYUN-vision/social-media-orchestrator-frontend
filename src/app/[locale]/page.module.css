@@ -1,0 +1,24 @@
+.main {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding-block: 48px;
+}
+
+.description {
+  max-width: 40rem;
+  color: var(--color-muted);
+}
+
+.hint {
+  max-width: 40rem;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
