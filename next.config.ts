@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   reactCompiler: true,
+  output: 'standalone',
   experimental: {
     agentFeedback: true,
   },

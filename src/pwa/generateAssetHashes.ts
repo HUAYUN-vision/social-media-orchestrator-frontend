@@ -60,6 +60,22 @@ export async function writeAssetHashes(rootDir: string): Promise<AssetHashManife
       return acc;
     }, {});
   const payload: AssetHashManifest = { ...manifest, files: sorted };
-  await fs.writeFile(path.join(rootDir, '.next/asset-hashes.json'), `${JSON.stringify(payload, null, 2)}\n`);
+  const body = `${JSON.stringify(payload, null, 2)}\n`;
+  await fs.writeFile(path.join(rootDir, '.next/asset-hashes.json'), body);
+  await mirrorAssetHashesToStandalone(rootDir, body);
   return payload;
+}
+
+/** Standalone-сервер меняет cwd на `.next/standalone` и читает манифест оттуда. */
+async function mirrorAssetHashesToStandalone(rootDir: string, body: string): Promise<void> {
+  const standaloneDir = path.join(rootDir, '.next', 'standalone');
+  try {
+    await fs.access(standaloneDir);
+  } catch {
+    return;
+  }
+
+  const targetDir = path.join(standaloneDir, '.next');
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.writeFile(path.join(targetDir, 'asset-hashes.json'), body);
 }

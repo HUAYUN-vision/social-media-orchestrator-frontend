@@ -1,11 +1,11 @@
 {
   "Metadata": {
-    "title": "Next Template",
-    "description": "Стартовый шаблон Next.js с PWA, i18n и строгим TypeScript"
+    "title": "Social Media Orchestrator",
+    "description": "Веб-интерфейс: публикации и входящие сообщения подключённых аккаунтов в одном месте"
   },
   "HomePage": {
-    "title": "Next Template",
-    "description": "Переиспользуемый шаблон: TypeScript, CSS Modules, next-intl и PWA со stale-while-revalidate.",
+    "title": "Social Media Orchestrator",
+    "description": "Публикации и входящие сообщения подключённых аккаунтов собираются в одном месте.",
     "replaceIcon": "Знак на вкладке и в шапке — src/shared/assets/app-icon-solid.png. Квадратные иконки PWA — app-icon.png."
   },
   "LocaleSwitcher": {

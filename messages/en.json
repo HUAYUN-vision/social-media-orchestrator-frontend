@@ -1,11 +1,11 @@
 {
   "Metadata": {
-    "title": "Next Template",
-    "description": "A Next.js starter with PWA, i18n, and strict TypeScript"
+    "title": "Social Media Orchestrator",
+    "description": "Web interface: posts and incoming messages from connected accounts in one place"
   },
   "HomePage": {
-    "title": "Next Template",
-    "description": "A reusable starter: TypeScript, CSS Modules, next-intl, and a stale-while-revalidate PWA.",
+    "title": "Social Media Orchestrator",
+    "description": "Posts and incoming messages from connected accounts, gathered in one place.",
     "replaceIcon": "The tab and header use src/shared/assets/app-icon-solid.png. Square PWA icons come from app-icon.png."
   },
   "LocaleSwitcher": {

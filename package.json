@@ -1,6 +1,7 @@
 {
-  "name": "nextjs-template",
+  "name": "social-media-orchestrator-frontend",
   "version": "0.1.0",
+  "description": "social media orchestrator frontend",
   "private": true,
   "scripts": {
     "dev": "next dev",

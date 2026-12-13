@@ -1,22 +1,25 @@
-# Next Template
+# Social Media Orchestrator
 
-Переиспользуемый стартовый шаблон Next.js (App Router). Новый проект клонируется вместе с историей шаблона, чтобы обновления вливались обычным `git merge`. Как это сделать — в разделе «Использование как шаблона».
+Веб-интерфейс на Next.js: публикации и входящие сообщения подключённых аккаунтов собираются в одном месте.
+
+Проект построен на [`HUAYUN-vision/nextjs-template`](https://github.com/HUAYUN-vision/nextjs-template).
 
 ## Стек
 
-| Задача          | Инструмент                                              |
-| --------------- | ------------------------------------------------------- |
-| Фреймворк       | Next.js 16 (App Router, Turbopack, Cache Components)    |
-| Язык            | TypeScript 6 (strict)                                   |
-| Стили           | CSS Modules + CSS-переменные в `src/app/globals.css`    |
-| Мультиязычность | next-intl, словари в `messages/*.json`                  |
-| Валидация env   | zod                                                     |
-| Качество кода   | ESLint (flat config) + Prettier                         |
-| Git-хуки        | husky + lint-staged + commitlint (Conventional Commits) |
-| Тесты           | Vitest + Testing Library                                |
-| PWA             | свой service worker, stale-while-revalidate             |
-| Иконки          | один PNG, размеры режутся по запросу через sharp        |
-| CI              | GitHub Actions: typecheck, lint, format, test, build    |
+| Задача          | Инструмент                                                |
+| --------------- | --------------------------------------------------------- |
+| Фреймворк       | Next.js 16 (App Router, Turbopack, Cache Components)      |
+| Язык            | TypeScript 6 (strict)                                     |
+| Стили           | CSS Modules + CSS-переменные в `src/app/globals.css`      |
+| Мультиязычность | next-intl, словари в `messages/*.json`                    |
+| Валидация env   | zod                                                       |
+| Качество кода   | ESLint (flat config) + Prettier                           |
+| Git-хуки        | husky + lint-staged + commitlint (Conventional Commits)   |
+| Тесты           | Vitest + Testing Library                                  |
+| PWA             | свой service worker, stale-while-revalidate               |
+| Иконки          | один PNG, размеры режутся по запросу через sharp          |
+| CI              | GitHub Actions: typecheck, lint, format, test, build      |
+| Образ           | Docker (`output: 'standalone'`), Trivy, публикация в GHCR |
 
 ESLint остаётся на 9.x, а TypeScript на 6.0: `eslint-config-next` и `typescript-eslint` пока не поддерживают ESLint 10 и TypeScript 7.
 
@@ -28,73 +31,6 @@ npm install        # заодно установит git-хуки husky
 cp .env.example .env.local
 npm run dev        # http://localhost:3000
 ```
-
-## Использование как шаблона
-
-> Не используйте кнопку **Use this template** на GitHub. Она создаёт репозиторий без общей истории с шаблоном, и подтягивать обновления потом придётся через `--allow-unrelated-histories` с конфликтами почти во всех файлах. Клонируйте шаблон с историей, тогда обновления вливаются обычным `git merge`.
-
-### Старт нового проекта
-
-```bash
-# 1. Создайте пустой репозиторий на GitHub (без README и .gitignore), например HUAYUN-vision/my-app
-
-# 2. Клон шаблона с историей
-git clone https://github.com/HUAYUN-vision/nextjs-template.git my-app
-cd my-app
-
-# 3. Шаблон становится remote "template", origin указывает на новый репозиторий
-git remote rename origin template
-git remote add origin https://github.com/HUAYUN-vision/my-app.git
-
-# 4. Не тянуть теги шаблона
-git config remote.template.tagOpt --no-tags
-git tag -l | xargs git tag -d
-
-# 5. Настройка под проект (см. ниже), затем
-git commit -am "chore: init my-app from nextjs-template"
-git push -u origin main
-```
-
-Дальше обычный быстрый старт: `nvm use`, `npm install`, `cp .env.example .env.local`.
-
-**Почему без тегов.** Теги шаблона — его собственная история версий. Если они попадут в проект, `git describe` и страница Releases на GitHub покажут чужие версии. У нового репозитория пространство тегов должно быть пустым.
-
-Что поменять в новом проекте:
-
-1. `package.json`: `name` и `"version": "0.0.0"`.
-2. `README.md` и `.env.example`.
-3. `NEXT_PUBLIC_APP_NAME`: значение в `.env.example` и дефолт в `src/shared/config/env.ts`. Строки интерфейса — в `messages/ru.json` и `messages/en.json`.
-4. Иконки: `src/shared/assets/app-icon-solid.png` (вкладка и шапка, без квадрата) и `src/shared/assets/app-icon.png` (квадратные иконки `/icon`, `/apple-icon`, `/icon/192`).
-5. Новые переменные окружения добавляйте в `src/shared/config/env.ts` и `.env.example`. `NEXT_PUBLIC_*` читаются явно: они вшиваются в клиентский бандл при сборке.
-6. Имена Cache Storage и IndexedDB с префиксом `template-` на своём origin ни с чем не пересекаются, их можно оставить — так проще вливать обновления `public/sw.js`. Если на одном origin окажутся два приложения из этого шаблона, переименуйте `template-pages`, `template-static`, `template-runtime` и `template-asset-hashes` в `public/sw.js`, и `template-state` в `src/shared/lib/local-state/indexed-db.ts`.
-
-### Как подтягивать изменения из шаблона
-
-```bash
-git fetch template
-git checkout -b chore/sync-template
-git merge template/main
-# разрешить конфликты, затем:
-npm install          # пересобрать lock, если конфликтовал package-lock.json
-npm run check && npm run build
-git push -u origin chore/sync-template   # и открыть PR
-```
-
-Заголовок PR: `chore: sync with nextjs-template`.
-
-Типичные конфликты:
-
-- **`package.json` → `name`, `version`**: оставляйте значения проекта.
-- **`package-lock.json`**: не правьте руками. Возьмите любую сторону и выполните `npm install`.
-- **Зависимости**: берите более новую версию.
-- **`README.md`, `messages/*.json`, `.env.example`, иконки**: оставляйте тексты и картинки проекта.
-- **Имена кэшей** в `public/sw.js` и `src/shared/lib/local-state/indexed-db.ts`: если вы их переименовали, оставляйте имена проекта.
-
-### Как уменьшить число конфликтов
-
-- Держите общее в шаблоне, а специфичное для проекта — в отдельных файлах: страницы в `src/app/[locale]/`, новые компоненты в `src/shared/ui/`, свои ключи в `messages/`. Чем реже проект меняет шаблонные файлы, тем проще мердж.
-- Шаблонные файлы, которые лучше не править в проекте без нужды: `eslint.config.mjs`, `tsconfig.json`, `next.config.ts`, `.github/workflows/ci.yml`, `src/proxy.ts`, `src/instrumentation.ts`, `src/shared/config/security-headers.ts`, `public/sw.js`, `src/pwa/`, `scripts/generate-asset-hashes.ts`.
-- Синхронизируйтесь регулярно: несколько мелких мерджей проще одного большого.
 
 ## Скрипты
 
@@ -108,6 +44,19 @@ git push -u origin chore/sync-template   # и открыть PR
 | `npm run typecheck` | генерация типов роутов и проверка TypeScript |
 | `npm test`          | тесты Vitest                                 |
 | `npm run check`     | всё сразу, как в CI (кроме сборки)           |
+
+## Образ
+
+```bash
+docker build -t social-media-orchestrator-frontend .
+docker run --rm -p 3000:3000 social-media-orchestrator-frontend
+```
+
+Сервер слушает порт 3000 (`PORT`). Проверка живости — `GET /health`.
+
+В образ попадает standalone-сборка Next.js: `node server.js`, каталог `public/`, статика `.next/static`, файл `.next/asset-hashes.json` и исходники иконок. `next start` локально по-прежнему читает `.next/` в корне проекта.
+
+На pull request GitHub Actions собирает образ и сканирует его Trivy ([`docker.yml`](https://github.com/HUAYUN-vision/ci-cd-workflows/blob/v1/.github/workflows/docker.yml)). Push в `main` публикует `ghcr.io/huayun-vision/social-media-orchestrator-frontend:latest`.
 
 ## Структура
 
