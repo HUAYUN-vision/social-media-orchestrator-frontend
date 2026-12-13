@@ -56,7 +56,7 @@ docker run --rm -p 3000:3000 social-media-orchestrator-frontend
 
 В образ попадает standalone-сборка Next.js: `node server.js`, каталог `public/`, статика `.next/static`, файл `.next/asset-hashes.json` и исходники иконок. `next start` локально по-прежнему читает `.next/` в корне проекта.
 
-На pull request GitHub Actions собирает образ и сканирует его Trivy ([`docker.yml`](https://github.com/HUAYUN-vision/ci-cd-workflows/blob/v1/.github/workflows/docker.yml)). Push в `main` публикует `ghcr.io/huayun-vision/social-media-orchestrator-frontend:latest`.
+Push в `main` с коммитом `feat`, `fix` или `perf` поднимает версию в `package.json`, ставит тег и создаёт GitHub Release ([`version.yml`](https://github.com/HUAYUN-vision/ci-cd-workflows/blob/v1/.github/workflows/version.yml)). В тот же запуск публикуется образ `ghcr.io/huayun-vision/social-media-orchestrator-frontend` с тегами `latest` и `X.Y.Z`. Это один digest. Предыдущие версии пакета в GHCR удаляются, остаётся последний образ. На pull request образ не собирается: проверяются типы, линт, тесты и `npm run build`.
 
 ## Структура
 

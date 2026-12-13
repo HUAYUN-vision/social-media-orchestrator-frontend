@@ -25,20 +25,25 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # PR: сборка образа + Trivy, без публикации
-  docker-check:
-    if: github.event_name == 'pull_request'
-    uses: HUAYUN-vision/ci-cd-workflows/.github/workflows/docker.yml@v1
-    permissions:
-      contents: read
-      packages: write
-
-  # main: публикация образа в GHCR (тег latest)
-  docker:
+  version:
+    needs: [check]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: HUAYUN-vision/ci-cd-workflows/.github/workflows/version.yml@v1
+    permissions:
+      contents: write
+    # secrets:
+    #   token: ${{ secrets.RELEASE_TOKEN }} # если main защищена от прямого push
+
+  # Образ собирается только вместе с релизом: теги latest и X.Y.Z на одном digest.
+  # Предыдущие версии пакета в GHCR удаляет docker.yml.
+  docker:
+    needs: version
+    if: needs.version.outputs.released == 'true'
     uses: HUAYUN-vision/ci-cd-workflows/.github/workflows/docker.yml@v1
     permissions:
       contents: read
       packages: write
     with:
       push: true
+      ref: ${{ needs.version.outputs.tag }}
+      version: ${{ needs.version.outputs.version }}
