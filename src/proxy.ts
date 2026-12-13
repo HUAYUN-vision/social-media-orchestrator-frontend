@@ -8,5 +8,6 @@ export default handleI18n;
 
 export const config = {
   // Пропускаем API, health, иконки, служебные файлы Next.js и всё, что содержит точку (статика).
-  matcher: '/((?!api|_next|_vercel|health(?:/|$)|icon(?:/|$)|apple-icon(?:/|$)|.*\\..*).*)',
+  matcher:
+    '/((?!api|_next|_vercel|health(?:/|$)|icon(?:/|$)|apple-icon(?:/|$)|apple-touch-icon(?:/|$)|apple-startup(?:/|$)|.*\\..*).*)',
 };

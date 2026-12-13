@@ -45,16 +45,65 @@ function fitOnSquare(
       left: padStart,
       right: padEnd,
       background,
-    })
-    .png();
+    });
+}
+
+async function renderSquareIcon(size: number): Promise<Buffer> {
+  const trimmed = await sharp(APP_ICON_PATH).trim({ threshold: 18 }).png().toBuffer();
+  return fitOnSquare(trimmed, size, ICON_BACKGROUND).png().toBuffer();
 }
 
 export async function renderAppIcon(size: IconSize): Promise<Buffer> {
-  const trimmed = await sharp(APP_ICON_PATH).trim({ threshold: 18 }).png().toBuffer();
-  return fitOnSquare(trimmed, size, ICON_BACKGROUND).toBuffer();
+  return renderSquareIcon(size);
+}
+
+/** Квадратный знак для `apple-touch-icon` тех размеров, которых нет в PWA-allowlist. */
+export async function renderAppleTouchIcon(size: number): Promise<Buffer> {
+  return renderSquareIcon(size);
 }
 
 /** Знак для вкладки: тот же отступ, но без белого квадрата. */
 export async function renderFavicon(size: IconSize): Promise<Buffer> {
-  return fitOnSquare(APP_ICON_SOLID_PATH, size, TRANSPARENT).toBuffer();
+  return fitOnSquare(APP_ICON_SOLID_PATH, size, TRANSPARENT).png().toBuffer();
+}
+
+/**
+ * Квадратный JPEG для карточки ссылки.
+ * PNG с прозрачностью сети часто рисуют чёрным, а WhatsApp режет файлы больше ~300 КБ.
+ * 1200px проходит минимум Facebook, LinkedIn и Telegram; карточка `summary` показывает знак, не баннер.
+ */
+export const SOCIAL_LOGO_SIZE = 1200;
+
+export async function renderSocialLogo(): Promise<Buffer> {
+  const trimmed = await sharp(APP_ICON_PATH).trim({ threshold: 18 }).png().toBuffer();
+  return fitOnSquare(trimmed, SOCIAL_LOGO_SIZE, ICON_BACKGROUND)
+    .jpeg({ quality: 82, mozjpeg: true, chromaSubsampling: '4:4:4' })
+    .toBuffer();
+}
+
+/** Доля короткой стороны splash под квадрат знака. Белое поле знака сливается с фоном. */
+const SPLASH_ICON_RATIO = 0.22;
+
+/**
+ * Экран запуска iOS: холст ровно под пиксели устройства, знак по центру.
+ * iOS отбрасывает картинку любого другого размера.
+ */
+export async function renderAppleStartupImage(width: number, height: number): Promise<Buffer> {
+  const shorter = Math.min(width, height);
+  const iconSize = Math.min(512, Math.max(128, Math.round(shorter * SPLASH_ICON_RATIO)));
+  const icon = await renderSquareIcon(iconSize);
+  const left = Math.floor((width - iconSize) / 2);
+  const top = Math.floor((height - iconSize) / 2);
+
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 3,
+      background: ICON_BACKGROUND,
+    },
+  })
+    .composite([{ input: icon, left, top }])
+    .png()
+    .toBuffer();
 }

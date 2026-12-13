@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
     '/icon': ['./src/shared/assets/app-icon-solid.png'],
     '/icon/[size]': ['./src/shared/assets/app-icon.png'],
     '/apple-icon': ['./src/shared/assets/app-icon.png'],
+    '/apple-touch-icon/[size]': ['./src/shared/assets/app-icon.png'],
+    '/apple-startup/[size]': ['./src/shared/assets/app-icon.png'],
+    '/logo.jpg': ['./src/shared/assets/app-icon.png'],
   },
   async headers() {
     return [

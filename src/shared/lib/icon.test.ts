@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseIconSize, renderAppIcon, renderFavicon } from './icon';
+import {
+  parseIconSize,
+  renderAppleStartupImage,
+  renderAppleTouchIcon,
+  renderAppIcon,
+  renderFavicon,
+  renderSocialLogo,
+  SOCIAL_LOGO_SIZE,
+} from './icon';
 
 describe('parseIconSize', () => {
   it('принимает размеры из allowlist', () => {
@@ -58,6 +66,54 @@ describe('renderFavicon', () => {
       if ((data[i] ?? 0) > 10) opaque += 1;
     }
     expect(opaque).toBeGreaterThan(20);
+  });
+});
+
+describe('renderAppleTouchIcon', () => {
+  it('отдаёт квадратный PNG запрошенного размера', async () => {
+    const png = await renderAppleTouchIcon(167);
+    const { default: sharp } = await import('sharp');
+    const meta = await sharp(png).metadata();
+    expect(meta.format).toBe('png');
+    expect(meta.width).toBe(167);
+    expect(meta.height).toBe(167);
+  });
+});
+
+describe('renderAppleStartupImage', () => {
+  it('кладёт знак по центру холста точного размера устройства', async () => {
+    const png = await renderAppleStartupImage(640, 1136);
+    const { default: sharp } = await import('sharp');
+    const meta = await sharp(png).metadata();
+    expect(meta.format).toBe('png');
+    expect(meta.width).toBe(640);
+    expect(meta.height).toBe(1136);
+
+    const bounds = await inkBounds(png);
+    expect(bounds.minX).toBeGreaterThan(100);
+    expect(bounds.minY).toBeGreaterThan(100);
+    expect(Math.abs((bounds.minX + bounds.maxX) / 2 - (640 - 1) / 2)).toBeLessThanOrEqual(2);
+    expect(Math.abs((bounds.minY + bounds.maxY) / 2 - (1136 - 1) / 2)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('renderSocialLogo', () => {
+  it('отдаёт квадратный JPEG легче лимита WhatsApp', async () => {
+    const jpeg = await renderSocialLogo();
+    expect(jpeg.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))).toBe(true);
+    expect(jpeg.byteLength).toBeLessThan(300 * 1024);
+
+    const { default: sharp } = await import('sharp');
+    const meta = await sharp(jpeg).metadata();
+    expect(meta.format).toBe('jpeg');
+    expect(meta.width).toBe(SOCIAL_LOGO_SIZE);
+    expect(meta.height).toBe(SOCIAL_LOGO_SIZE);
+    expect(meta.hasAlpha).toBeFalsy();
+
+    const bounds = await inkBounds(jpeg);
+    const minMargin = Math.floor(SOCIAL_LOGO_SIZE * 0.1);
+    expect(bounds.minX).toBeGreaterThanOrEqual(minMargin);
+    expect(bounds.minY).toBeGreaterThanOrEqual(minMargin);
   });
 });
 
