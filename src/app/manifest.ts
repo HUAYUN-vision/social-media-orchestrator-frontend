@@ -32,6 +32,8 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     theme_color: '#0a0a0a',
     icons: [
       { src: '/icon/192', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      // Android берёт на splash ближайшую к 512 иконку с purpose any. Одного maskable мало: тогда знак не рисуется.
+      { src: '/icon/512', sizes: '512x512', type: 'image/png', purpose: 'any' },
       { src: '/icon/512', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   };

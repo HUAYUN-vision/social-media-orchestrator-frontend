@@ -7,11 +7,11 @@ import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
 
 import { routing } from '@/i18n/routing';
-import { appleSplashLinks, appleTouchIconLinks } from '@/shared/config/apple-splash';
 import { resolveSiteOrigin } from '@/shared/config/site-origin';
 import { socialMetadata } from '@/shared/config/social-metadata';
 import { Header } from '@/shared/ui/Header';
 
+import { AppleLaunchHead } from '../apple-launch-head';
 import '../globals.css';
 
 export function generateStaticParams() {
@@ -41,16 +41,8 @@ export async function generateMetadata({ params }: LayoutProps<'/[locale]'>): Pr
   return {
     title: { default: title, template: `%s | ${title}` },
     description: t('description'),
-    manifest: '/manifest.webmanifest',
-    appleWebApp: {
-      capable: true,
-      title,
-      statusBarStyle: 'default',
-      startupImage: appleSplashLinks(),
-    },
-    icons: { apple: appleTouchIconLinks() },
-    // iOS до Safari 17 читает только apple-префикс. Без него splash и режим с домашнего экрана не включаются.
-    other: { 'apple-mobile-web-app-capable': 'yes' },
+    // Манифест, capable и splash стоят в AppleLaunchHead. Отсюда они стримятся в body,
+    // и iOS не показывает экран запуска.
     ...socialMetadata({
       origin,
       locale,
@@ -71,8 +63,11 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
 
+  const t = await getTranslations({ locale, namespace: 'Metadata' });
+
   return (
     <html lang={locale}>
+      <AppleLaunchHead title={t('title')} />
       <body>
         <Suspense fallback={null}>
           <SocialPreviewMarker />

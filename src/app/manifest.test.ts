@@ -46,4 +46,14 @@ describe('manifest', () => {
 
     expect(connection).toHaveBeenCalledTimes(3);
   });
+
+  it('даёт 512 и как any, и как maskable, чтобы знак был на splash Android', async () => {
+    mockRequest({ acceptLanguage: 'ru' });
+    const result = await manifest();
+    expect(result.icons).toEqual([
+      { src: '/icon/192', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icon/512', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icon/512', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ]);
+  });
 });

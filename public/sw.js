@@ -20,11 +20,16 @@ function isSameOrigin(url) {
 function isNetworkOnly(url) {
   // /health не кэшируем: закэшированный 200 скрыл бы недоступный процесс.
   // Манифест зависит от языка запроса: кэш по URL отдал бы чужой start_url.
+  // Экран запуска iOS забирает сам. Если ответ даёт service worker, Safari картинку отбрасывает.
   return (
     url.pathname === HASHES_URL ||
     url.pathname === '/sw.js' ||
     url.pathname === '/health' ||
-    url.pathname === '/manifest.webmanifest'
+    url.pathname === '/manifest.webmanifest' ||
+    url.pathname.startsWith('/apple-startup/') ||
+    url.pathname.startsWith('/apple-touch-icon/') ||
+    url.pathname === '/apple-icon' ||
+    url.pathname === '/apple-icon.png'
   );
 }
 

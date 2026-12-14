@@ -88,6 +88,7 @@ describe('renderAppleStartupImage', () => {
     expect(meta.format).toBe('png');
     expect(meta.width).toBe(640);
     expect(meta.height).toBe(1136);
+    expect(meta.hasAlpha).toBeFalsy();
 
     const bounds = await inkBounds(png);
     expect(bounds.minX).toBeGreaterThan(100);

@@ -95,15 +95,19 @@ export async function renderAppleStartupImage(width: number, height: number): Pr
   const left = Math.floor((width - iconSize) / 2);
   const top = Math.floor((height - iconSize) / 2);
 
-  return sharp({
-    create: {
-      width,
-      height,
-      channels: 3,
-      background: ICON_BACKGROUND,
-    },
-  })
-    .composite([{ input: icon, left, top }])
-    .png()
-    .toBuffer();
+  return (
+    sharp({
+      create: {
+        width,
+        height,
+        channels: 3,
+        background: ICON_BACKGROUND,
+      },
+    })
+      .composite([{ input: icon, left, top }])
+      // iOS отбрасывает splash с альфа-каналом, даже если все пиксели непрозрачные.
+      .removeAlpha()
+      .png()
+      .toBuffer()
+  );
 }
