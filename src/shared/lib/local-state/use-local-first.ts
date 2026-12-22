@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
 import { indexedDbStore } from './indexed-db';
 import { enqueueKey, loadLocalFirst } from './sync';
-import type { LoadSource, LocalStateStore } from './types';
+import type { LoadSource, LocalStateStore, StoredRecord } from './types';
 
 export type UseLocalFirstOptions<T> = {
   store?: LocalStateStore;
+  /** Чтение, начатое до гидратации. При refresh хранилище читается заново. */
+  preload?: { key: string; record?: StoredRecord<T> | null; ready: Promise<StoredRecord<T> | null> };
   /** После локальной записи отправляет значение на сервер. Ответ снова пишется в IndexedDB. */
   pushRemote?: (value: T) => Promise<T>;
 };
@@ -29,10 +31,15 @@ type PhaseState = {
  * Значение сначала берётся из IndexedDB, затем обновляется с сервера.
  * `save` пишет в IndexedDB сразу, не дожидаясь сети.
  */
-export function useLocalFirst<T>(key: string, fetchRemote: () => Promise<T>, options?: UseLocalFirstOptions<T>) {
+export function useLocalFirst<T>(
+  key: string,
+  fetchRemote: (local?: T) => Promise<T>,
+  options?: UseLocalFirstOptions<T>,
+) {
   const store = options?.store ?? indexedDbStore;
   const fetchRemoteRef = useRef(fetchRemote);
   const pushRemoteRef = useRef(options?.pushRemote);
+  const [revision, refresh] = useReducer((version: number) => version + 1, 0);
   const requestId = useRef(0);
 
   useLayoutEffect(() => {
@@ -40,7 +47,10 @@ export function useLocalFirst<T>(key: string, fetchRemote: () => Promise<T>, opt
     pushRemoteRef.current = options?.pushRemote;
   }, [fetchRemote, options?.pushRemote]);
 
-  const [record, setRecord] = useState<RecordState<T> | null>(null);
+  const [preload] = useState(options?.preload);
+  const [record, setRecord] = useState<RecordState<T> | null>(() =>
+    preload?.key === key && preload.record ? { key, source: 'local', ...preload.record } : null,
+  );
   const [phase, setPhase] = useState<PhaseState>({ key: '', pending: true, error: null });
 
   const visible = record?.key === key ? record : null;
@@ -49,12 +59,14 @@ export function useLocalFirst<T>(key: string, fetchRemote: () => Promise<T>, opt
 
   useEffect(() => {
     const id = ++requestId.current;
-    const isCurrent = () => requestId.current === id;
+    let active = true;
+    const isCurrent = () => active && requestId.current === id;
 
     void loadLocalFirst({
       key,
       store,
-      fetchRemote: () => fetchRemoteRef.current(),
+      initialRead: revision === 0 && preload?.key === key ? preload.ready : undefined,
+      fetchRemote: (local) => fetchRemoteRef.current(local),
       isCurrent,
       onSnapshot: (snapshot) => {
         if (!isCurrent()) return;
@@ -64,7 +76,10 @@ export function useLocalFirst<T>(key: string, fetchRemote: () => Promise<T>, opt
       if (!isCurrent()) return;
       setPhase({ key, pending: false, error: result.error });
     });
-  }, [key, store]);
+    return () => {
+      active = false;
+    };
+  }, [key, store, revision, preload]);
 
   const save = useCallback(
     async (next: T) => {
@@ -107,5 +122,6 @@ export function useLocalFirst<T>(key: string, fetchRemote: () => Promise<T>, opt
     error,
     pending,
     save,
+    refresh,
   };
 }

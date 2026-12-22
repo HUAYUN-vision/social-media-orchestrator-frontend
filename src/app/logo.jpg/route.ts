@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { publicImageCache } from '@/shared/config/cache-headers';
 import { renderSocialLogo } from '@/shared/lib/icon';
 
 // Имя с точкой: proxy next-intl не добавляет /ru к адресам со статическим расширением.
@@ -9,7 +10,7 @@ export async function GET() {
   return new NextResponse(Uint8Array.from(jpeg), {
     headers: {
       'Content-Type': 'image/jpeg',
-      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+      'Cache-Control': publicImageCache,
     },
   });
 }

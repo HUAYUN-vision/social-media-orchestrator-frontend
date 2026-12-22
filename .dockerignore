@@ -20,3 +20,6 @@ Dockerfile
 **/*.test.tsx
 vitest.config.*
 vitest.setup.ts
+
+# SQLite accounts and sessions
+/data/

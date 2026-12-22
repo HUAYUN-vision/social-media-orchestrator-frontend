@@ -1,7 +1,7 @@
 import type { LocalStateStore, StoredRecord } from './types';
 
-const DB_NAME = 'template-state';
-const STORE_NAME = 'records';
+export const DB_NAME = 'template-state';
+export const STORE_NAME = 'records';
 const DB_VERSION = 1;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -31,6 +31,7 @@ function openDb(): Promise<IDBDatabase> {
       };
       resolve(db);
     };
+    request.onblocked = () => reject(new Error('IndexedDB заблокирован'));
     request.onerror = () => reject(request.error ?? new Error('Не удалось открыть IndexedDB'));
   });
 
@@ -69,7 +70,11 @@ async function write<T>(key: string, value: T): Promise<StoredRecord<T>> {
   const db = await openDb();
   const record: StoredRecord<T> = { value, updatedAt: Date.now() };
   const tx = db.transaction(STORE_NAME, 'readwrite');
-  await requestToPromise(tx.objectStore(STORE_NAME).put(record, key));
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Ошибка записи IndexedDB'));
+    tx.objectStore(STORE_NAME).put(record, key);
+  });
   return record;
 }
 

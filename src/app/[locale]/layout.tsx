@@ -6,6 +6,8 @@ import { hasLocale, NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
 
+import { sessionBootstrap, showInitialAccount } from '@/auth/session-bootstrap';
+import { SessionProvider } from '@/auth/SessionProvider';
 import { routing } from '@/i18n/routing';
 import { resolveSiteOrigin } from '@/shared/config/site-origin';
 import { socialMetadata } from '@/shared/config/social-metadata';
@@ -69,12 +71,16 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
     <html lang={locale}>
       <AppleLaunchHead title={t('title')} />
       <body>
+        <script dangerouslySetInnerHTML={{ __html: sessionBootstrap }} />
         <Suspense fallback={null}>
           <SocialPreviewMarker />
         </Suspense>
         <NextIntlClientProvider>
-          <Header />
-          {children}
+          <SessionProvider>
+            <Header />
+            <script dangerouslySetInnerHTML={{ __html: showInitialAccount }} />
+            {children}
+          </SessionProvider>
         </NextIntlClientProvider>
       </body>
     </html>

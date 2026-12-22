@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# Node 22 — как в .nvmrc (engines >= 22.12).
+# Node 22 — как в .nvmrc (engines >= 22.13).
 FROM node:22-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
@@ -30,6 +30,7 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/.next/asset-hashes.json ./.next/asset-hashes.json
 # Иконки читаются с диска от cwd, а не из бандла.
 COPY --from=build --chown=node:node /app/src/shared/assets ./src/shared/assets
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \

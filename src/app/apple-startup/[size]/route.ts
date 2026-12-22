@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { parseAppleStartupSize } from '@/shared/config/apple-splash';
+import { publicImageCache } from '@/shared/config/cache-headers';
 import { renderAppleStartupImage } from '@/shared/lib/icon';
 
 export async function GET(_request: Request, context: RouteContext<'/apple-startup/[size]'>) {
@@ -14,7 +15,7 @@ export async function GET(_request: Request, context: RouteContext<'/apple-start
   return new NextResponse(Uint8Array.from(png), {
     headers: {
       'Content-Type': 'image/png',
-      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+      'Cache-Control': publicImageCache,
     },
   });
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { parseAppleTouchIconSize } from '@/shared/config/apple-splash';
+import { publicImageCache } from '@/shared/config/cache-headers';
 import { renderAppleTouchIcon } from '@/shared/lib/icon';
 
 export async function GET(_request: Request, context: RouteContext<'/apple-touch-icon/[size]'>) {
@@ -14,7 +15,7 @@ export async function GET(_request: Request, context: RouteContext<'/apple-touch
   return new NextResponse(Uint8Array.from(png), {
     headers: {
       'Content-Type': 'image/png',
-      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+      'Cache-Control': publicImageCache,
     },
   });
 }

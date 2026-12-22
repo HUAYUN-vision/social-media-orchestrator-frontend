@@ -6,7 +6,7 @@ const RUNTIME_CACHE = 'template-runtime';
 const HASHES_URL = '/asset-hashes.json';
 const HASH_DB_NAME = 'template-asset-hashes';
 const HASH_STORE = 'manifest';
-const HASH_SYNC_THROTTLE_MS = 10_000;
+const HASH_SYNC_THROTTLE_MS = 60_000;
 // Держать в синхроне с locales в src/i18n/routing.ts.
 const LOCALES = ['ru', 'en'];
 
@@ -22,6 +22,8 @@ function isNetworkOnly(url) {
   // Манифест зависит от языка запроса: кэш по URL отдал бы чужой start_url.
   // Экран запуска iOS забирает сам. Если ответ даёт service worker, Safari картинку отбрасывает.
   return (
+    url.pathname.startsWith('/auth/') ||
+    url.pathname.startsWith('/api/') ||
     url.pathname === HASHES_URL ||
     url.pathname === '/sw.js' ||
     url.pathname === '/health' ||
@@ -38,15 +40,59 @@ function hasLocalePrefix(pathname) {
   return LOCALES.includes(segment);
 }
 
-// `/` и прочие адреса без /ru|/en должны дойти до proxy и редиректнуть. Кэш такой навигации не отдаём.
+// Только общедоступные HTML-оболочки. Все данные пользователя читает SessionProvider.
+const PINNED_PAGES = LOCALES.flatMap((locale) => ['/' + locale, '/' + locale + '/login']);
+const SHELL_PATHS = [
+  ...PINNED_PAGES,
+  ...LOCALES.flatMap((locale) =>
+    ['/profile', '/profile/security', '/profile/sessions'].map((path) => '/' + locale + path),
+  ),
+];
+const LAST_LOCALE = '/.offline-locale';
+
+function fetchPage(path, reload) {
+  // У HTML нет данных аккаунта. Прогрев другого языка не должен менять NEXT_LOCALE.
+  return fetch(path, {
+    credentials: 'omit',
+    headers: { Accept: 'text/html' },
+    cache: reload ? 'reload' : 'default',
+  });
+}
+
+function isPage(response) {
+  return response.status === 200 && !response.redirected && response.headers.get('Content-Type')?.includes('text/html');
+}
+
+async function warmPages(reload) {
+  const cache = await caches.open(PAGES_CACHE);
+  const clients = await self.clients.matchAll({ type: 'window' });
+  const paths = new Set(PINNED_PAGES);
+  // Разделы профиля загружаем только для открытых или уже посещённых страниц.
+  for (const { url } of [...clients, ...(await cache.keys())]) {
+    const { pathname } = new URL(url);
+    if (SHELL_PATHS.includes(pathname)) paths.add(pathname);
+  }
+  const results = await Promise.allSettled(
+    [...paths].map(async (path) => {
+      const response = await fetchPage(path, reload);
+      if (!isPage(response)) throw new Error('Page unavailable');
+      await cache.put(path, response);
+    }),
+  );
+  return results.every((result) => result.status === 'fulfilled');
+}
+
 async function redirectUnprefixedNavigation(request) {
   try {
+    return await fetch(request);
+  } catch (error) {
+    const { pathname } = new URL(request.url);
+    if (pathname !== '/' && pathname !== '/login') throw error;
     const cache = await caches.open(PAGES_CACHE);
-    await cache.delete(request);
-  } catch {
-    // Кэш недоступен — редирект всё равно должен дойти до сети.
+    const last = await (await cache.match(LAST_LOCALE))?.text();
+    const locale = LOCALES.includes(last) ? last : LOCALES[0];
+    return Response.redirect(new URL('/' + locale + (pathname === '/' ? '' : pathname), self.location.origin));
   }
-  return fetch(request);
 }
 
 function isRscRequest(request) {
@@ -54,16 +100,10 @@ function isRscRequest(request) {
 }
 
 function cacheNameFor(request, url) {
-  if (request.mode === 'navigate') return PAGES_CACHE;
-  if (
-    url.pathname.startsWith('/_next/static/') ||
-    request.destination === 'style' ||
-    request.destination === 'script' ||
-    request.destination === 'font'
-  ) {
-    return STATIC_CACHE;
-  }
-  return RUNTIME_CACHE;
+  if (request.mode === 'navigate') return SHELL_PATHS.includes(url.pathname) ? PAGES_CACHE : null;
+  if (url.pathname.startsWith('/_next/static/')) return STATIC_CACHE;
+  if (['image', 'style', 'script', 'font'].includes(request.destination)) return RUNTIME_CACHE;
+  return null;
 }
 
 function diffAssetHashes(local, remote) {
@@ -114,65 +154,83 @@ function idbPut(db, key, value) {
   });
 }
 
-async function staleWhileRevalidate(event, request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
-  const networkPromise = fetch(request)
-    .then((response) => {
-      if (response.ok) void cache.put(request, response.clone());
-      return response;
-    })
-    .catch((error) => {
-      if (cached) return cached;
-      throw error;
-    });
-
-  event.waitUntil(networkPromise.then(() => undefined).catch(() => undefined));
+async function cacheFirst(event, request, cacheName, url) {
+  const page = cacheName === PAGES_CACHE;
+  const key = page || url.pathname === '/icon' ? url.pathname : request;
+  const cache = await caches.open(cacheName).catch(() => null);
+  const cached = await cache?.match(key);
   if (cached) return cached;
-  return networkPromise;
+
+  const response = page ? await fetchPage(key, false) : await fetch(request);
+  const policy = response.headers.get('Cache-Control') || '';
+  const cacheable = page
+    ? isPage(response)
+    : response.status === 200 && !response.redirected && !/private|no-store|no-cache/i.test(policy);
+  if (cache && cacheable) {
+    event.waitUntil(cache.put(key, response.clone()).catch(() => undefined));
+  }
+  return response;
 }
 
 async function syncAssetHashes() {
   const now = Date.now();
   if (hashSyncInFlight || now - lastHashSyncAt < HASH_SYNC_THROTTLE_MS) return;
   hashSyncInFlight = true;
+  let db;
 
   try {
+    db = await openHashDb();
+    const previous = await idbGet(db, 'snapshot');
+    if (previous && now - previous.checkedAt < HASH_SYNC_THROTTLE_MS) return;
     const response = await fetch(HASHES_URL, { cache: 'no-store' });
     if (!response.ok) return;
 
     const manifest = await response.json();
-    const remote = manifest && typeof manifest.files === 'object' && manifest.files ? manifest.files : {};
-    const db = await openHashDb();
-    const stored = await idbGet(db, 'files');
-    const local = stored && typeof stored === 'object' ? stored : {};
+    if (manifest.version !== 1 || !manifest.buildId || !manifest.files) return;
+    const remote = manifest.files;
+    const local = previous?.files ?? {};
     const { added, changed, removed } = diffAssetHashes(local, remote);
     const staticCache = await caches.open(STATIC_CACHE);
     const runtimeCache = await caches.open(RUNTIME_CACHE);
 
-    for (const filePath of [...added, ...changed]) {
-      const assetRequest = new Request(new URL(filePath, self.location.origin), { cache: 'reload' });
-      try {
-        const assetResponse = await fetch(assetRequest);
-        if (!assetResponse.ok) continue;
-        const cache = filePath.startsWith('/_next/static/') ? staticCache : runtimeCache;
-        await cache.put(assetRequest, assetResponse);
-      } catch {
-        // Офлайн или отдельный файл недоступен — остальное всё равно обновляем.
+    const updated = [...added, ...changed];
+    if (previous?.buildId !== manifest.buildId || updated.length || removed.length) {
+      // Не удаляем старые чанки до обновления страниц на всех языках.
+      // При обрыве связи не записываем новый манифест, чтобы повторить загрузку.
+      const results = await Promise.allSettled(
+        updated.map(async (filePath) => {
+          const assetRequest = new Request(new URL(filePath, self.location.origin), {
+            cache: local[filePath] ? 'reload' : 'default',
+            credentials: 'omit',
+          });
+          const assetResponse = await fetch(assetRequest);
+          if (!assetResponse.ok || assetResponse.redirected) throw new Error('Asset unavailable');
+          const cache = filePath.startsWith('/_next/static/') ? staticCache : runtimeCache;
+          await cache.put(assetRequest, assetResponse);
+        }),
+      );
+      if (results.some((result) => result.status === 'rejected') || !(await warmPages(!!previous))) return;
+      // Генерируемые изображения (например, /icon и /logo.jpg) не входят в files.
+      for (const key of await runtimeCache.keys()) {
+        if (!remote[new URL(key.url).pathname]) await runtimeCache.delete(key);
       }
+      await runtimeCache.add('/icon').catch(() => undefined);
     }
 
-    for (const filePath of removed) {
+    // Страница, запустившая обновление, ещё может запрашивать старые чанки.
+    for (const filePath of previous?.removed ?? []) {
+      if (remote[filePath]) continue;
       const assetRequest = new Request(new URL(filePath, self.location.origin));
       await staticCache.delete(assetRequest);
       await runtimeCache.delete(assetRequest);
     }
 
-    await idbPut(db, 'files', remote);
+    await idbPut(db, 'snapshot', { buildId: manifest.buildId, files: remote, removed, checkedAt: Date.now() });
     lastHashSyncAt = Date.now();
   } catch {
     // Нет сети или IndexedDB — кэш страницы всё равно отдаём.
   } finally {
+    db?.close();
     hashSyncInFlight = false;
   }
 }
@@ -185,7 +243,14 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       await self.clients.claim();
+      const clients = await self.clients.matchAll({ type: 'window' });
+      const locale = clients
+        .map((client) => new URL(client.url).pathname.split('/')[1])
+        .find((value) => LOCALES.includes(value));
+      const cache = await caches.open(PAGES_CACHE);
+      if (locale) await cache.put(LAST_LOCALE, new Response(locale));
       await syncAssetHashes();
+      if (!(await cache.match(PINNED_PAGES[0]))) await warmPages(false);
     })(),
   );
 });
@@ -202,6 +267,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(staleWhileRevalidate(event, request, cacheNameFor(request, url)));
-  if (request.mode === 'navigate') event.waitUntil(syncAssetHashes());
+  const cacheName = cacheNameFor(request, url);
+  if (!cacheName) return;
+  event.respondWith(cacheFirst(event, request, cacheName, url));
+  if (request.mode === 'navigate') {
+    const locale = url.pathname.split('/')[1];
+    event.waitUntil(caches.open(PAGES_CACHE).then((cache) => cache.put(LAST_LOCALE, new Response(locale))));
+    event.waitUntil(syncAssetHashes());
+  }
 });

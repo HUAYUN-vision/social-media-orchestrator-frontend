@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { publicImageCache } from '@/shared/config/cache-headers';
 import { parseIconSize, renderAppIcon } from '@/shared/lib/icon';
 
 export async function GET(_request: Request, context: RouteContext<'/icon/[size]'>) {
@@ -13,7 +14,7 @@ export async function GET(_request: Request, context: RouteContext<'/icon/[size]
   return new NextResponse(Uint8Array.from(png), {
     headers: {
       'Content-Type': 'image/png',
-      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+      'Cache-Control': publicImageCache,
     },
   });
 }

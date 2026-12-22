@@ -1,0 +1,87 @@
+import * as oidc from 'openid-client';
+
+import type { Provider } from '../model';
+import { localOrigin, telegramCallback, telegramDevOrigin } from '../telegram-dev';
+import { credentials } from './config';
+
+const servers = {
+  google: {
+    issuer: 'https://accounts.google.com',
+    authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+    token_endpoint: 'https://oauth2.googleapis.com/token',
+    jwks_uri: 'https://www.googleapis.com/oauth2/v3/certs',
+  },
+  telegram: {
+    issuer: 'https://oauth.telegram.org',
+    authorization_endpoint: 'https://oauth.telegram.org/auth',
+    token_endpoint: 'https://oauth.telegram.org/token',
+    jwks_uri: 'https://oauth.telegram.org/.well-known/jwks.json',
+    id_token_signing_alg_values_supported: ['RS256', 'ES256', 'EdDSA'],
+  },
+};
+
+function client(provider: Provider) {
+  const keys = credentials(provider);
+  if (!keys) throw new Error('Missing OIDC credentials');
+  const config = new oidc.Configuration(
+    servers[provider],
+    keys.id,
+    keys.secret,
+    provider === 'telegram' ? oidc.ClientSecretBasic(keys.secret) : oidc.ClientSecretPost(keys.secret),
+  );
+  oidc.enableNonRepudiationChecks(config);
+  config.timeout = 10;
+  return config;
+}
+
+function callback(origin: string, provider: Provider) {
+  if (provider === 'google') return new URL('/auth/callback/google', origin);
+  // При обмене кода Telegram требует тот же redirect_uri, что и при старте.
+  const dev = process.env.NODE_ENV === 'development' && origin === localOrigin;
+  return new URL(telegramCallback, (dev && telegramDevOrigin()) || origin);
+}
+
+export async function beginLogin(origin: string, provider: Provider, linking = false) {
+  const flow = {
+    provider,
+    state: oidc.randomState(),
+    verifier: oidc.randomPKCECodeVerifier(),
+    nonce: provider === 'google' ? oidc.randomNonce() : undefined,
+  };
+  const url = oidc.buildAuthorizationUrl(client(provider), {
+    redirect_uri: callback(origin, provider).href,
+    scope: 'openid profile',
+    ...(linking && provider === 'google' && { prompt: 'select_account' }),
+    state: flow.state,
+    code_challenge: await oidc.calculatePKCECodeChallenge(flow.verifier),
+    code_challenge_method: 'S256',
+    ...(flow.nonce && { nonce: flow.nonce }),
+  });
+  return { url, flow };
+}
+
+export async function finishLogin(
+  origin: string,
+  provider: Provider,
+  search: string,
+  flow: {
+    verifier: string;
+    state: string;
+    nonce?: string;
+  },
+) {
+  const url = callback(origin, provider);
+  url.search = search;
+  const tokens = await oidc.authorizationCodeGrant(client(provider), url, {
+    pkceCodeVerifier: flow.verifier,
+    expectedState: flow.state,
+    expectedNonce: flow.nonce,
+    idTokenExpected: true,
+  });
+  const claims = tokens.claims();
+  if (!claims?.sub) throw new Error('Missing subject');
+  const name = [claims.name, claims.preferred_username, claims.given_name].find(
+    (value): value is string => typeof value === 'string' && !!value.trim(),
+  );
+  return { subject: claims.sub, name: name?.trim().slice(0, 100) || (provider === 'google' ? 'Google' : 'Telegram') };
+}

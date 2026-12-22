@@ -1,0 +1,15 @@
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-background));
+}
+
+.avatar img {
+  object-fit: cover;
+}

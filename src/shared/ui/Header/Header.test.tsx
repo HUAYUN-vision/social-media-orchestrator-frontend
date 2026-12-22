@@ -1,0 +1,171 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+import { renderToString } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { profileCookie, sessionKey, type Session } from '@/auth/model';
+import { sessionBootstrap, showInitialAccount } from '@/auth/session-bootstrap';
+import { SessionProvider } from '@/auth/SessionProvider';
+import { indexedDbStore, type StoredRecord } from '@/shared/lib/local-state';
+
+import { Header } from './Header';
+import messages from '../../../../messages/ru.json';
+
+vi.mock('next/image', () => ({
+  default: ({ src }: { src: string }) =>
+    typeof src === 'string' && src.startsWith('data:') ? <span data-photo={src} /> : null,
+}));
+vi.mock('@/i18n/PageLink', () => ({ PageLink: 'a' }));
+vi.mock('@/shared/ui/LocaleSwitcher', () => ({ LocaleSwitcher: () => null }));
+
+const header = (
+  <NextIntlClientProvider locale="ru" messages={messages} timeZone="UTC">
+    <SessionProvider>
+      <Header />
+    </SessionProvider>
+  </NextIntlClientProvider>
+);
+
+function startPage() {
+  const read = { result: null as StoredRecord<Session> | null, onsuccess: vi.fn() };
+  const get = vi.fn(() => read);
+  const request = {
+    result: { transaction: () => ({ objectStore: () => ({ get }) }), close: vi.fn() },
+    onsuccess: vi.fn(),
+  };
+  vi.stubGlobal('indexedDB', { open: () => request });
+  new Function(sessionBootstrap)();
+  const container = document.body.appendChild(document.createElement('div'));
+  container.innerHTML = renderToString(header);
+  new Function(showInitialAccount)();
+  return {
+    container,
+    async finishRead(photoData?: string) {
+      request.onsuccess();
+      expect(get).toHaveBeenCalledWith(sessionKey);
+      read.result = {
+        value: {
+          user: { id: 'alice', name: 'Алиса', provider: 'google', ...(photoData && { photo: 'v1', photoData }) },
+          providers: ['google'],
+        },
+        updatedAt: 1,
+      };
+      read.onsuccess();
+      await window.smoSession?.ready;
+    },
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  delete window.smoSession;
+  document.cookie = profileCookie + '=; Max-Age=0; Path=/';
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('Header', () => {
+  it('показывает инициалы из IndexedDB до загрузки React и передаёт тот же снимок приложению', async () => {
+    document.cookie = profileCookie + '=alice; Path=/';
+    const read = vi.spyOn(indexedDbStore, 'read').mockResolvedValue(null);
+    const fetch = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetch);
+
+    const { container, finishRead } = startPage();
+    const link = container.querySelector('a[href="/login"]');
+    expect(link).not.toHaveTextContent('Войти');
+    await finishRead();
+    expect(link).toBeVisible();
+    expect(link).toHaveTextContent('А');
+    expect(fetch).not.toHaveBeenCalled();
+
+    render(header, { container, hydrate: true });
+    const button = screen.getByRole('button', { name: /Алиса/ });
+    fireEvent.click(button);
+    expect(screen.getByRole('link', { name: 'Безопасность' })).toHaveAttribute('href', '/profile/security');
+    expect(screen.getByRole('link', { name: 'Сессии' })).toHaveAttribute('href', '/profile/sessions');
+    expect(screen.getByRole('button', { name: 'Выйти из профиля' })).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(button).toHaveFocus();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('показывает кешированное фото до гидратации и сохраняет его после проверки сессии', async () => {
+    document.cookie = profileCookie + '=alice; Path=/';
+    const photoData = 'data:image/webp;base64,UklGRg==';
+    const remote = { user: { id: 'alice', name: 'Алиса', provider: 'google', photo: 'v1' }, providers: ['google'] };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(remote));
+    vi.stubGlobal('fetch', fetch);
+    const write = vi.spyOn(indexedDbStore, 'write').mockImplementation(async (_, value) => ({ value, updatedAt: 2 }));
+    const { container, finishRead } = startPage();
+    await finishRead(photoData);
+    const initial = container.querySelector<HTMLElement>('#initial-account')!;
+    expect(initial.style.backgroundImage).toContain(photoData);
+    expect(initial).toBeEmptyDOMElement();
+    expect(fetch).not.toHaveBeenCalled();
+    render(header, { container, hydrate: true });
+    const button = screen.getByRole('button', { name: /Алиса/ });
+    expect(button.firstElementChild?.firstElementChild).toHaveAttribute('data-photo', photoData);
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledWith(sessionKey, { ...remote, user: { ...remote.user, photoData } }),
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      '/auth/session',
+      expect.objectContaining({ headers: { 'x-avatar-version': 'v1' } }),
+    );
+    expect(button.querySelector('[data-photo]')).toHaveAttribute('data-photo', photoData);
+  });
+
+  it('не показывает прошлый профиль, если cookie изменилась во время чтения', async () => {
+    document.cookie = profileCookie + '=alice; Path=/';
+    const { container, finishRead } = startPage();
+    document.cookie = profileCookie + '=bob; Path=/';
+    await finishRead('data:image/webp;base64,UklGRg==');
+    expect(container.querySelector('[data-avatar]')).toBeNull();
+    expect(container).not.toHaveTextContent('Алиса');
+    expect(container).not.toHaveTextContent('Войти');
+    container.remove();
+  });
+
+  it('при медленной IndexedDB открывает страницу и дожидается начатого чтения перед запросом', async () => {
+    vi.useFakeTimers();
+    document.cookie = profileCookie + '=alice; Path=/';
+    const fetch = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetch);
+    const { container, finishRead } = startPage();
+    render(header, { container, hydrate: true });
+    expect(container).not.toBeVisible();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(container).toBeVisible();
+    expect(container).not.toHaveTextContent('Войти');
+    expect(fetch).not.toHaveBeenCalled();
+    await act(finishRead);
+    expect(screen.getByRole('button', { name: /Алиса/ })).toHaveTextContent('А');
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('с cookie и пустым кешем ждёт проверки сессии, прежде чем показать вход', async () => {
+    document.cookie = profileCookie + '=alice; Path=/';
+    vi.spyOn(indexedDbStore, 'read').mockResolvedValue(null);
+    const remote = Promise.withResolvers<Response>();
+    const fetch = vi.fn(() => remote.promise);
+    vi.stubGlobal('fetch', fetch);
+    render(header);
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(screen.queryByText('Войти')).toBeNull();
+    remote.resolve(Response.json({ user: null, providers: [] }));
+    expect(await screen.findByRole('link', { name: 'Войти' })).toBeInTheDocument();
+  });
+
+  it('без cookie показывает вход, не дожидаясь сети', () => {
+    vi.spyOn(indexedDbStore, 'read').mockResolvedValue(null);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    render(header);
+    expect(screen.getByRole('link', { name: 'Войти' })).toBeInTheDocument();
+  });
+});

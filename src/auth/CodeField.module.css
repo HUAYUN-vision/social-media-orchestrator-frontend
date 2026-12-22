@@ -1,0 +1,29 @@
+.field {
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+.field label {
+  font-weight: 550;
+  color: var(--color-foreground);
+}
+.field input {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  padding: 12px;
+  font: 1.125rem monospace;
+  text-align: center;
+  letter-spacing: 0.1em;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-foreground);
+}
+.field button {
+  font: inherit;
+  color: var(--color-accent);
+  background: none;
+  border: none;
+  padding-top: 8px;
+  cursor: pointer;
+}
