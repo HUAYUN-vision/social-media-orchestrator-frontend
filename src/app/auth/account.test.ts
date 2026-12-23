@@ -64,7 +64,9 @@ function act(user: Session, command: object, code = '') {
 async function setup(user: Session) {
   const { setup } = await (await act(user, { action: 'setup' })).json();
   expect(setup.qr).toMatch(/^data:image\/png;base64,/);
-  expect((await details(user)).protected).toBe(false);
+  const pending = await details(user);
+  expect(pending.protected).toBe(false);
+  expect(pending.prompts).toEqual([]);
   return new TOTP({ secret: setup.secret });
 }
 
@@ -72,6 +74,7 @@ async function enable(user: Session) {
   const totp = await setup(user);
   const { account, codes } = await (await act(user, { action: 'enable' }, totp.generate())).json();
   expect(account.protected).toBe(true);
+  expect(account.prompts).toEqual(['login', 'revoke', 'policy', 'methods']);
   expect(codes).toHaveLength(8);
   expect(JSON.stringify(await details(user))).not.toContain(totp.secret.base32);
   return { totp, codes };
@@ -286,4 +289,69 @@ it('возвращает пользователя в настройки посл
   } finally {
     mock.mockRestore();
   }
+});
+
+it('запрашивает код только в отмеченных случаях и всегда при отключении проверки', async () => {
+  const user = login();
+  const { totp } = await enable(user);
+  expect((await act(user, { action: 'prompts', point: 'login', enabled: false })).ok).toBe(false);
+
+  vi.advanceTimersByTime(30000);
+  expect((await act(user, { action: 'prompts', point: 'login', enabled: false }, totp.generate())).ok).toBe(true);
+  const next = signIn('google', user.subject, 'Renamed', 'iPhone');
+  expect(next).toMatchObject({ id: user.id });
+  expect('token' in next).toBe(true);
+  expect(currentUser('token' in next ? next.token : undefined)?.name).toBe('Alice');
+
+  vi.advanceTimersByTime(30000);
+  expect((await act(user, { action: 'prompts', point: 'policy', enabled: false }, totp.generate())).ok).toBe(true);
+  expect((await act(user, { action: 'prompts', point: 'methods', enabled: false })).ok).toBe(true);
+  expect((await act(user, { action: 'link', provider: 'telegram', locale: 'ru' })).ok).toBe(true);
+  expect((await act(user, { action: 'prompts', point: 'policy', enabled: true })).ok).toBe(true);
+  expect((await act(user, { action: 'prompts', point: 'methods', enabled: true })).ok).toBe(false);
+
+  expect((await act(user, { action: 'disable' })).ok).toBe(false);
+  vi.advanceTimersByTime(30000);
+  expect((await act(user, { action: 'disable' }, totp.generate())).ok).toBe(true);
+  const cleared = await details(user);
+  expect(cleared.protected).toBe(false);
+  expect(cleared.prompts).toEqual([]);
+});
+
+it('для текущей сессии код нужен всегда, а для сессии другого устройства — по пункту', async () => {
+  const user = login();
+  const second = login(user.subject, 'iPhone');
+  const { totp } = await enable(user);
+  const sessions = await details(user);
+  const current = sessions.sessions.find((item) => item.current)!;
+  const other = sessions.sessions.find((item) => !item.current)!;
+  expect((await act(user, { action: 'revoke', target: current.id })).ok).toBe(false);
+  expect((await act(user, { action: 'revoke', target: other.id })).ok).toBe(false);
+
+  vi.advanceTimersByTime(30000);
+  expect((await act(user, { action: 'prompts', point: 'revoke', enabled: false }, totp.generate())).ok).toBe(true);
+  expect((await act(user, { action: 'revoke', target: other.id })).ok).toBe(true);
+  expect(currentUser(second.token)).toBeNull();
+  expect((await act(user, { action: 'revoke', target: current.id })).ok).toBe(false);
+  vi.advanceTimersByTime(30000);
+  expect((await act(user, { action: 'revoke', target: current.id }, totp.generate())).ok).toBe(true);
+  expect(currentUser(user.token)).toBeNull();
+});
+
+it('отвязывает способ входа с кодом и оставляет хотя бы один', async () => {
+  const user = login();
+  const { totp } = await enable(user);
+  vi.advanceTimersByTime(30000);
+  const response = await act(user, { action: 'link', provider: 'telegram', locale: 'ru' }, totp.generate());
+  const state = new URL((await response.json()).url).searchParams.get('state')!;
+  expect(finishLink(user.token, user.id, state, 'telegram', randomUUID())).toBe('linked');
+  expect((await details(user)).linked.sort()).toEqual(['google', 'telegram']);
+
+  expect((await act(user, { action: 'unlink', provider: 'telegram' })).ok).toBe(false);
+  vi.advanceTimersByTime(30000);
+  expect((await act(user, { action: 'unlink', provider: 'telegram' }, totp.generate())).ok).toBe(true);
+  expect((await details(user)).linked).toEqual(['google']);
+  vi.advanceTimersByTime(30000);
+  expect((await act(user, { action: 'unlink', provider: 'google' }, totp.generate())).ok).toBe(false);
+  expect((await details(user)).linked).toEqual(['google']);
 });

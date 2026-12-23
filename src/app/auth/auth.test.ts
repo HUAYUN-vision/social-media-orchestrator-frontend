@@ -68,7 +68,7 @@ describe('OpenID Connect', () => {
     expect(body.get('client_id')).toBe('123');
     expect(body.has('client_secret')).toBe(false);
     const headers = new Headers(exchange.mock.calls[0]?.[1].headers);
-    expect(headers.get('authorization')).toMatch(/^Basic /);
+    expect(headers.get('authorization')).toBe('Basic ' + Buffer.from('123:test-secret').toString('base64'));
     exchange.mockImplementationOnce(async () => Response.json({ error: 'invalid_grant' }, { status: 200 }));
     await expect(
       finishLogin(local, 'telegram', '?code=test&state=' + telegram.flow.state, telegram.flow),

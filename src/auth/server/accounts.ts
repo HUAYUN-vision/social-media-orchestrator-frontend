@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 
 import type { Account, DeviceSession, Provider, User } from '../model';
 import { db, digest, sessionSeconds, transaction } from './database';
-import { checkCode, hasFactor } from './factors';
+import { asks, checkCode, hasFactor, promptsFor } from './factors';
 
 export { sessionSeconds };
 
@@ -32,6 +32,7 @@ export function signIn(provider: Provider, subject: string, name: string, device
       if (identity) db().prepare('UPDATE users SET name = ? WHERE id = ? AND provider = ?').run(name, id, provider);
       return issueSession(id, provider, device);
     }
+    if (!asks(id, 'login')) return issueSession(id, provider, device);
     const challenge = randomBytes(32).toString('base64url');
     db().prepare('DELETE FROM challenges WHERE expires <= ?').run(Date.now());
     db()
@@ -107,6 +108,7 @@ export function account(id: string, session: string): Account {
       .all(id)
       .map((row) => row.provider as Provider),
     protected: hasFactor(id),
+    prompts: promptsFor(id),
     sessions: sessions.map((row) => ({ ...row, current: row.id === session }) as DeviceSession),
   };
 }

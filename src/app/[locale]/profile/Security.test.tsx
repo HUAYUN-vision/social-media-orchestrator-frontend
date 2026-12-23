@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import type { AnchorHTMLAttributes } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +47,12 @@ function renderAccount(section: 'security' | 'sessions' | 'profile') {
 }
 
 beforeEach(async () => {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute('open');
+  };
   const store = createMemoryStore();
   vi.spyOn(indexedDbStore, 'read').mockImplementation(store.read);
   vi.spyOn(indexedDbStore, 'write').mockImplementation(store.write);
@@ -127,5 +133,110 @@ describe('Security', () => {
 
     expect(await screen.findByDisplayValue('Local')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+  });
+
+  it('показывает пункты запроса кода и подтверждает изменение', async () => {
+    const posted: { command?: { point?: string; enabled?: boolean }; code?: string }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.body) {
+          posted.push(JSON.parse(String(init.body)));
+          return Promise.resolve(Response.json({ account: { ...account, prompts: ['revoke', 'policy', 'methods'] } }));
+        }
+        const body =
+          url === '/auth/session'
+            ? saved
+            : { id: 'alice', account: { ...account, prompts: ['login', 'revoke', 'policy', 'methods'] } };
+        return Promise.resolve(Response.json(body));
+      }),
+    );
+
+    renderAccount('security');
+
+    const login = await screen.findByRole('switch', { name: 'Новый вход на устройстве' });
+    expect(login).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Удаление сессии с другого устройства' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Изменение этих пунктов' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Добавление или удаление способа входа' })).toBeInTheDocument();
+    fireEvent.click(login);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Новый вход на устройстве');
+    fireEvent.change(screen.getByLabelText('Код из приложения'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(posted).toEqual([
+      expect.objectContaining({ command: { action: 'prompts', point: 'login', enabled: false }, code: '123456' }),
+    ]);
+    expect(screen.getByRole('switch', { name: 'Новый вход на устройстве' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('Изменения сохранены');
+  });
+
+  it('меняет пункт без кода, если подтверждение этих настроек выключено', async () => {
+    const stored = { ...account, linked: ['google', 'telegram'] as const, prompts: ['login', 'revoke', 'methods'] };
+    await indexedDbStore.write(accountKey('alice'), stored);
+    const posted: { code?: string; command?: object }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.body) {
+          posted.push(JSON.parse(String(init.body)));
+          return Promise.resolve(Response.json({ account: { ...stored, prompts: ['revoke', 'methods'] } }));
+        }
+        return Promise.resolve(Response.json(url === '/auth/session' ? saved : { id: 'alice', account: stored }));
+      }),
+    );
+
+    renderAccount('security');
+    expect(await screen.findAllByRole('button', { name: 'Отвязать' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('switch', { name: 'Новый вход на устройстве' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() =>
+      expect(posted).toEqual([
+        expect.objectContaining({ command: { action: 'prompts', point: 'login', enabled: false }, code: '' }),
+      ]),
+    );
+  });
+
+  it('скрывает пункты, пока Google Authenticator не подключён', async () => {
+    const stored = { ...account, protected: false, prompts: [] };
+    await indexedDbStore.write(accountKey('alice'), stored);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(Response.json(url === '/auth/session' ? saved : { id: 'alice', account: stored })),
+      ),
+    );
+
+    renderAccount('security');
+
+    expect(await screen.findByRole('button', { name: 'Подключить' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Отвязать' })).toBeNull();
+  });
+
+  it('просит код для этой сессии и для чужой только когда пункт включён', async () => {
+    const stored = {
+      ...account,
+      prompts: ['login', 'policy', 'methods'],
+      sessions: [account.sessions[0]!, { ...account.sessions[0]!, id: 'other', current: false, device: 'iPhone' }],
+    };
+    await indexedDbStore.write(accountKey('alice'), stored);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(Response.json(url === '/auth/session' ? saved : { id: 'alice', account: stored })),
+      ),
+    );
+
+    renderAccount('sessions');
+    const [current, other] = await screen.findAllByRole('button', { name: 'Завершить' });
+    fireEvent.click(current!);
+    expect(screen.getByLabelText('Код из приложения')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    fireEvent.click(other!);
+    expect(screen.queryByLabelText('Код из приложения')).toBeNull();
+    expect(screen.getByRole('dialog')).toHaveTextContent('iPhone');
   });
 });

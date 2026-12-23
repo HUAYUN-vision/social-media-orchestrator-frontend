@@ -6,7 +6,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAccount } from '@/auth/account-cache';
 import { requestAccount, type AccountError } from '@/auth/client';
 import { CodeField } from '@/auth/CodeField';
-import { providers, validAccount, type DeviceSession, type Provider } from '@/auth/model';
+import {
+  accountPrompts,
+  promptPoints,
+  providers,
+  validAccount,
+  type Account,
+  type DeviceSession,
+  type PromptPoint,
+  type Provider,
+} from '@/auth/model';
 import { ProviderIcon } from '@/auth/ProviderIcon';
 import { useSession } from '@/auth/SessionProvider';
 
@@ -16,8 +25,36 @@ type Prompt =
   | { action: 'enable'; qr: string; secret: string }
   | { action: 'disable' }
   | { action: 'link'; provider: Provider }
+  | { action: 'unlink'; provider: Provider }
   | { action: 'revoke'; session: DeviceSession }
+  | { action: 'prompts'; point: PromptPoint; enabled: boolean }
   | { action: 'codes'; codes: string[] };
+
+function needsCode(account: Account, prompt: Prompt) {
+  if (prompt.action === 'enable' || prompt.action === 'disable') return true;
+  if (!account.protected || prompt.action === 'codes') return false;
+  const points = accountPrompts(account);
+  if (prompt.action === 'revoke') return prompt.session.current || points.includes('revoke');
+  if (prompt.action === 'link' || prompt.action === 'unlink') return points.includes('methods');
+  return points.includes('policy');
+}
+
+function commandFor(prompt: Prompt, locale: string) {
+  switch (prompt.action) {
+    case 'codes':
+      return null;
+    case 'link':
+      return { action: 'link', provider: prompt.provider, locale };
+    case 'unlink':
+      return { action: 'unlink', provider: prompt.provider };
+    case 'revoke':
+      return { action: 'revoke', target: prompt.session.id };
+    case 'prompts':
+      return { action: 'prompts', point: prompt.point, enabled: prompt.enabled };
+    default:
+      return { action: prompt.action };
+  }
+}
 
 const providerNames = { google: 'Google', telegram: 'Telegram' };
 
@@ -52,7 +89,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
   const { account, syncing, failed, refresh: reload, save } = useAccount();
   const [prompt, setPrompt] = useState<Prompt>();
   const [error, setError] = useState<AccountError>();
-  const [notice, setNotice] = useState<'success' | 'ended'>();
+  const [notice, setNotice] = useState<'success' | 'ended' | 'saved'>();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -97,7 +134,14 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
     else {
       setPrompt(undefined);
       if (sessions) setNotice('ended');
+      else if ('point' in command) setNotice('saved');
     }
+  }
+
+  function changePrompt(point: PromptPoint, enabled: boolean) {
+    if (!account || busy) return;
+    if (accountPrompts(account).includes('policy')) show({ action: 'prompts', point, enabled });
+    else void submit({ action: 'prompts', point, enabled });
   }
 
   const alert = error && <p role="alert">{t(error)}</p>;
@@ -183,6 +227,34 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                 {t(factor ? 'disable' : 'enable')}
               </button>
             </div>
+            {factor && (
+              <div className={styles.asks}>
+                <div>
+                  <h3>{t('asks')}</h3>
+                  <p>{t('asksHint')}</p>
+                </div>
+                {promptPoints.map((point) => {
+                  const on = accountPrompts(account).includes(point);
+                  return (
+                    <div key={point} className={styles.row}>
+                      <div className={styles.detail}>
+                        <strong>{t(`ask.${point}`)}</strong>
+                        <p>{t(`ask.${point}Hint`)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        className={styles.switch}
+                        aria-checked={on}
+                        aria-label={t(`ask.${point}`)}
+                        disabled={busy || offline}
+                        onClick={() => changePrompt(point, !on)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
           <section className={styles.card}>
             <div>
@@ -196,10 +268,21 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                 </span>
                 <strong className={styles.detail}>{providerNames[provider]}</strong>
                 {account.linked.includes(provider) ? (
-                  <span className={styles.good}>
-                    <Check size={16} />
-                    {t('linked')}
-                  </span>
+                  <>
+                    <span className={styles.good}>
+                      <Check size={16} />
+                      {t('linked')}
+                    </span>
+                    {account.linked.length > 1 && (
+                      <button
+                        className={styles.danger}
+                        disabled={busy || offline}
+                        onClick={() => show({ action: 'unlink', provider })}
+                      >
+                        {t('unlink')}
+                      </button>
+                    )}
+                  </>
                 ) : available?.includes(provider) ? (
                   <button
                     className={styles.button}
@@ -243,13 +326,8 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
               className={styles.stack}
               onSubmit={(event) => {
                 event.preventDefault();
-                const command =
-                  prompt.action === 'link'
-                    ? { ...prompt, locale }
-                    : prompt.action === 'revoke'
-                      ? { action: 'revoke', target: prompt.session.id }
-                      : { action: prompt.action };
-                void submit(command, new FormData(event.currentTarget).get('code'));
+                const command = commandFor(prompt, locale);
+                if (command) void submit(command, new FormData(event.currentTarget).get('code'));
               }}
             >
               {prompt.action === 'enable' && (
@@ -269,6 +347,18 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                   <p>{t('linkHint', { provider: providerNames[prompt.provider] })}</p>
                 </>
               )}
+              {prompt.action === 'unlink' && (
+                <>
+                  <h2 id="modal-title">{t('unlinkTitle', { provider: providerNames[prompt.provider] })}</h2>
+                  <p>{t('unlinkHint', { provider: providerNames[prompt.provider] })}</p>
+                </>
+              )}
+              {prompt.action === 'prompts' && (
+                <>
+                  <h2 id="modal-title">{t('asksTitle')}</h2>
+                  <p>{t(prompt.enabled ? 'askOn' : 'askOff', { point: t(`ask.${prompt.point}`) })}</p>
+                </>
+              )}
               {prompt.action === 'disable' && <h2 id="modal-title">{t('disableTitle')}</h2>}
               {prompt.action === 'revoke' && (
                 <>
@@ -280,7 +370,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                   </p>
                 </>
               )}
-              {(factor || prompt.action === 'enable') && <CodeField recovery={prompt.action === 'disable'} />}
+              {needsCode(account, prompt) && <CodeField recovery={prompt.action === 'disable'} />}
               {alert}
               <div className={styles.actions}>
                 <button type="button" className={styles.button} disabled={busy} onClick={() => show()}>

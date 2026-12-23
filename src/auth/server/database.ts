@@ -49,7 +49,9 @@ export function db() {
         CREATE TABLE factors (
           user_id TEXT PRIMARY KEY REFERENCES users(id), secret BLOB NOT NULL,
           pending_session TEXT, expires INTEGER, last_step INTEGER,
-          failures INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0
+          failures INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
+          ask_login INTEGER NOT NULL DEFAULT 1, ask_revoke INTEGER NOT NULL DEFAULT 1,
+          ask_policy INTEGER NOT NULL DEFAULT 1, ask_methods INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE recovery (
           user_id TEXT NOT NULL REFERENCES factors(user_id) ON DELETE CASCADE,
@@ -63,7 +65,16 @@ export function db() {
           state TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
           provider TEXT NOT NULL, expires INTEGER NOT NULL
         );
-        PRAGMA user_version = 1;
+        PRAGMA user_version = 2;
+      `);
+    }
+    if (Number(connection.prepare('PRAGMA user_version').get()?.user_version) === 1) {
+      connection.exec(`
+        ALTER TABLE factors ADD COLUMN ask_login INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE factors ADD COLUMN ask_revoke INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE factors ADD COLUMN ask_policy INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE factors ADD COLUMN ask_methods INTEGER NOT NULL DEFAULT 1;
+        PRAGMA user_version = 2;
       `);
     }
     connection.exec('COMMIT');

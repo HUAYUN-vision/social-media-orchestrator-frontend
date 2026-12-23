@@ -20,6 +20,14 @@ const servers = {
   },
 };
 
+// oauth4webapi в Basic кодирует «_» и «-» как %5F и %2D. Telegram сверяет секрет как есть
+// и на настоящем code отвечает invalid_client. Тот же приём, что в pxbit: сырой base64(id:secret).
+function telegramClientAuth(secret: string): oidc.ClientAuth {
+  return (_server, client, _body, headers) => {
+    headers.set('authorization', 'Basic ' + Buffer.from(client.client_id + ':' + secret).toString('base64'));
+  };
+}
+
 function client(provider: Provider) {
   const keys = credentials(provider);
   if (!keys) throw new Error('Missing OIDC credentials');
@@ -27,7 +35,7 @@ function client(provider: Provider) {
     servers[provider],
     keys.id,
     keys.secret,
-    provider === 'telegram' ? oidc.ClientSecretBasic(keys.secret) : oidc.ClientSecretPost(keys.secret),
+    provider === 'telegram' ? telegramClientAuth(keys.secret) : oidc.ClientSecretPost(keys.secret),
   );
   oidc.enableNonRepudiationChecks(config);
   config.timeout = 10;

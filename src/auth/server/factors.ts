@@ -3,7 +3,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 import { Secret, TOTP } from 'otpauth';
 
+import { promptPoints, type PromptPoint } from '../model';
 import { databasePath, db, digest } from './database';
+
+const promptColumns = {
+  login: 'ask_login',
+  revoke: 'ask_revoke',
+  policy: 'ask_policy',
+  methods: 'ask_methods',
+} as const;
 
 let localKey: Buffer | undefined;
 
@@ -43,6 +51,32 @@ function decrypt(id: string, data: Uint8Array) {
 
 export function hasFactor(id: string) {
   return !!db().prepare('SELECT 1 FROM factors WHERE user_id = ? AND pending_session IS NULL').get(id);
+}
+
+export function promptsFor(id: string): PromptPoint[] {
+  const row = db()
+    .prepare(
+      `SELECT ask_login, ask_revoke, ask_policy, ask_methods FROM factors
+      WHERE user_id = ? AND pending_session IS NULL`,
+    )
+    .get(id);
+  if (!row) return [];
+  return promptPoints.filter((point) => Number(row[promptColumns[point]]) === 1);
+}
+
+export function asks(id: string, point: PromptPoint) {
+  return promptsFor(id).includes(point);
+}
+
+export function setPrompt(id: string, point: PromptPoint, enabled: boolean) {
+  const value = enabled ? 1 : 0;
+  const statement = {
+    login: 'UPDATE factors SET ask_login = ? WHERE user_id = ? AND pending_session IS NULL',
+    revoke: 'UPDATE factors SET ask_revoke = ? WHERE user_id = ? AND pending_session IS NULL',
+    policy: 'UPDATE factors SET ask_policy = ? WHERE user_id = ? AND pending_session IS NULL',
+    methods: 'UPDATE factors SET ask_methods = ? WHERE user_id = ? AND pending_session IS NULL',
+  }[point];
+  return db().prepare(statement).run(value, id).changes === 1;
 }
 
 export function prepareFactor(id: string, session: string) {

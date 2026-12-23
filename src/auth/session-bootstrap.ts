@@ -1,6 +1,14 @@
 import { DB_NAME, STORE_NAME } from '@/shared/lib/local-state/indexed-db';
 
-import { accountKeyPrefix, photoDataPattern, profileCookie, providers, sessionKey, signedOut } from './model';
+import {
+  accountKeyPrefix,
+  photoDataPattern,
+  profileCookie,
+  promptPoints,
+  providers,
+  sessionKey,
+  signedOut,
+} from './model';
 
 // Стартует до разбора шапки. В общий HTML попадают только константы приложения.
 export const sessionBootstrap = `(() => {
@@ -50,8 +58,11 @@ export const sessionBootstrap = `(() => {
     const device = (item) => item && typeof item.id === 'string' && typeof item.current === 'boolean' &&
       (item.device === null || typeof item.device === 'string') && valid(item.provider) &&
       typeof item.created === 'number' && typeof item.seen === 'number';
+    const allowed = ${JSON.stringify([...promptPoints])};
+    const prompts = value?.prompts;
+    const promptsOk = prompts === undefined || (Array.isArray(prompts) && prompts.every((point) => allowed.includes(point)));
     if (typeof stored?.updatedAt === 'number' && profile() === id && typeof value?.protected === 'boolean' &&
-        Array.isArray(value.linked) && value.linked.every(valid) && Array.isArray(sessions) &&
+        promptsOk && Array.isArray(value.linked) && value.linked.every(valid) && Array.isArray(sessions) &&
         sessions.every(device)) {
       account.record = { value, updatedAt: stored.updatedAt };
     }

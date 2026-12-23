@@ -34,11 +34,26 @@ export type DeviceSession = {
   seen: number;
 };
 
+export const promptPoints = ['login', 'revoke', 'policy', 'methods'] as const;
+export type PromptPoint = (typeof promptPoints)[number];
+
 export type Account = {
   linked: Provider[];
   protected: boolean;
+  prompts?: PromptPoint[];
   sessions: DeviceSession[];
 };
+
+export function isPromptPoint(value: unknown): value is PromptPoint {
+  return promptPoints.some((point) => point === value);
+}
+
+// Старый кеш без списка означает прежнее поведение: код нужен во всех пунктах.
+export function accountPrompts(account: { protected: boolean; prompts?: readonly string[] }): PromptPoint[] {
+  if (!account.protected) return [];
+  if (!account.prompts) return [...promptPoints];
+  return promptPoints.filter((point) => account.prompts?.includes(point));
+}
 
 export const accountKeyPrefix = 'auth:account:';
 
@@ -64,6 +79,7 @@ export function validAccount(value: unknown): value is Account {
   const account = value as Account;
   return (
     typeof account.protected === 'boolean' &&
+    (account.prompts === undefined || (Array.isArray(account.prompts) && account.prompts.every(isPromptPoint))) &&
     Array.isArray(account.linked) &&
     account.linked.every(isProvider) &&
     Array.isArray(account.sessions) &&
