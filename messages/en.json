@@ -27,13 +27,9 @@
     "unavailable": "Sign-in is not configured yet.",
     "failed": "Sign-in failed. Please try again.",
     "offline": "Connect to the internet to sign in.",
-    "saved": "Server unavailable. Showing your saved profile.",
     "retry": "Refresh",
     "loadError": "Could not check your session.",
-    "logout": "Sign out",
-    "pendingLogout": "Signed out on this device. Your server session will end when you reconnect.",
-    "via": "Signed in with {provider}",
-    "home": "Go to home"
+    "pendingLogout": "Signed out on this device. Your server session will end when you reconnect."
   },
   "NotFound": {
     "title": "Page not found",

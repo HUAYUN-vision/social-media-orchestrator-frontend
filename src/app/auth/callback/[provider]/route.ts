@@ -81,6 +81,8 @@ export async function GET(request: NextRequest, context: RouteContext<'/auth/cal
       response.cookies.set(cookieName(origin, 'challenge'), session.challenge, cookieOptions(origin, 300));
       return response;
     }
+    // Успешный вход открывает профиль. Ошибка и запрос кода остаются на странице входа.
+    destination = '/profile';
     const response = redirect('');
     setLoginCookies(request, response, origin, session);
     return response;

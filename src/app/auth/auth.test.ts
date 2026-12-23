@@ -125,7 +125,7 @@ describe('OpenID Connect', () => {
       request(path + '?code=code&state=' + state + '&state=' + state, { [flow.name]: flow.value }),
       context,
     );
-    expect(result.headers.get('location')).toBe(origin + '/en/login');
+    expect(result.headers.get('location')).toBe(origin + '/en/profile');
     expect(network).toHaveBeenCalledTimes(2);
     const cookie = result.cookies.get('__Host-smo_session')!;
     expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'lax' });

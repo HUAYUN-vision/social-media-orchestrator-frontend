@@ -7,8 +7,8 @@ import { requestAccount, type AccountError } from '@/auth/client';
 import { CodeField } from '@/auth/CodeField';
 import { providers } from '@/auth/model';
 import { ProviderIcon } from '@/auth/ProviderIcon';
+import { openProfile, RequireGuest } from '@/auth/RequireGuest';
 import { useSession } from '@/auth/SessionProvider';
-import { PageLink } from '@/i18n/PageLink';
 
 import styles from './page.module.css';
 
@@ -18,73 +18,55 @@ function onHashChange(listener: () => void) {
 }
 
 export default function LoginPage() {
+  return (
+    <RequireGuest pending={<main className={styles.main} aria-busy="true" />}>
+      <LoginForm />
+    </RequireGuest>
+  );
+}
+
+function LoginForm() {
   const t = useTranslations('AuthPage');
   const locale = useLocale();
-  const { user, restoring, providers: enabled, offline, failed, signingOut, logout, refresh } = useSession();
-  const account = useTranslations('Account');
+  const { providers: enabled, offline, failed, signingOut, refresh } = useSession();
   const hash = useSyncExternalStore(
     onHashChange,
     () => location.hash,
     () => '',
   );
-  if (restoring) return <main className={styles.main} aria-busy="true" />;
-
   if (hash === '#verify') return <VerifyLogin />;
-  const disconnected = offline || failed;
   return (
     <main className={styles.main}>
       <section className={styles.card}>
-        {user ? (
-          <>
-            <h1>{user.name}</h1>
-            <p className={styles.via}>
-              <ProviderIcon provider={user.provider} />
-              {t('via', { provider: user.provider === 'google' ? 'Google' : 'Telegram' })}
-            </p>
-            {disconnected && <p role="status">{t('saved')}</p>}
-            <PageLink href="/profile" className={styles.button}>
-              {account('title')}
-            </PageLink>
-            <PageLink href="/" className={styles.button}>
-              {t('home')}
-            </PageLink>
-            <button type="button" className={styles.text} onClick={logout}>
-              {t('logout')}
-            </button>
-          </>
-        ) : (
-          <>
-            <h1>{t('title')}</h1>
-            <p>{t('description')}</p>
-            {providers.map((provider) => (
-              <a
-                key={provider}
-                className={styles.button}
-                aria-disabled={offline || signingOut || !enabled?.includes(provider)}
-                href={
-                  !offline && !signingOut && enabled?.includes(provider)
-                    ? '/auth/' + provider + '/start?locale=' + locale
-                    : undefined
-                }
-              >
-                <ProviderIcon provider={provider} />
-                {t(provider)}
-              </a>
-            ))}
-            {hash === '#failed' && <p role="alert">{t('failed')}</p>}
-            <div role="status">
-              {signingOut
-                ? t('pendingLogout')
-                : offline
-                  ? t('offline')
-                  : failed
-                    ? t('loadError')
-                    : enabled?.length === 0
-                      ? t('unavailable')
-                      : null}
-            </div>
-          </>
-        )}
+        <h1>{t('title')}</h1>
+        <p>{t('description')}</p>
+        {providers.map((provider) => (
+          <a
+            key={provider}
+            className={styles.button}
+            aria-disabled={offline || signingOut || !enabled?.includes(provider)}
+            href={
+              !offline && !signingOut && enabled?.includes(provider)
+                ? '/auth/' + provider + '/start?locale=' + locale
+                : undefined
+            }
+          >
+            <ProviderIcon provider={provider} />
+            {t(provider)}
+          </a>
+        ))}
+        {hash === '#failed' && <p role="alert">{t('failed')}</p>}
+        <div role="status">
+          {signingOut
+            ? t('pendingLogout')
+            : offline
+              ? t('offline')
+              : failed
+                ? t('loadError')
+                : enabled?.length === 0
+                  ? t('unavailable')
+                  : null}
+        </div>
         {failed && !offline && (
           <button type="button" onClick={refresh} className={styles.text}>
             {t('retry')}
@@ -113,7 +95,7 @@ function VerifyLogin() {
             setError(result.error);
             setBusy(false);
           } else {
-            location.replace('/' + locale);
+            openProfile(locale);
           }
         }}
       >
