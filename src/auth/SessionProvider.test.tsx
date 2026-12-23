@@ -60,7 +60,7 @@ describe('SessionProvider', () => {
       </SessionProvider>,
     );
     expect(await screen.findAllByText('Local')).toHaveLength(2);
-    expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/auth/session', '/auth/account']);
+    await waitFor(() => expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/auth/session', '/auth/account']));
     expect(indexedDbStore.read).toHaveBeenCalledBefore(fetch);
     const fresh = { ...saved, user: { ...saved.user, name: 'Remote' } };
     remote.resolve(Response.json(fresh));
