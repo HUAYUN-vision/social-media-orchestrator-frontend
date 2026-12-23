@@ -47,9 +47,10 @@ function collapseRepeatedParams(search: string) {
   const params = new URLSearchParams(search);
   for (const name of new Set(params.keys())) {
     const values = params.getAll(name);
-    if (values.length < 2 || new Set(values).size > 1) continue;
+    const value = values[0];
+    if (value === undefined || values.length < 2 || new Set(values).size > 1) continue;
     params.delete(name);
-    params.set(name, values[0]);
+    params.set(name, value);
   }
   const query = params.toString();
   return query ? '?' + query : '';
