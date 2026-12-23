@@ -7,6 +7,18 @@ import { cookieName, cookieOptions, noStore, siteOrigin } from '@/auth/server/co
 import { deviceName, sessionCredentials, setLoginCookies } from '@/auth/server/http';
 import { finishLogin } from '@/auth/server/oidc';
 import { routing, type Locale } from '@/i18n/routing';
+import { redactString } from '@/shared/lib/error-redact';
+import { reportError } from '@/shared/lib/report-error';
+
+function failureText(error: unknown) {
+  const messages: string[] = [];
+  let current = error;
+  for (let depth = 0; depth < 3 && current instanceof Error; depth += 1) {
+    messages.push(current.message);
+    current = current.cause;
+  }
+  return redactString(messages.join(': ')).slice(0, 300) || 'auth callback failed';
+}
 
 const flowSchema = z.object({
   provider: z.string(),
@@ -41,13 +53,13 @@ export async function GET(request: NextRequest, context: RouteContext<'/auth/cal
   ) {
     return new NextResponse(
       '<!doctype html><meta charset="utf-8"><script>' +
-        'var next=new URL(location.pathname,location.origin);' +
+        '(function(){var next=new URL(location.pathname,location.origin);' +
         'try{var raw=new URLSearchParams(location.hash.slice(1)).get("tgAuthResult");' +
         'if(raw){var body=raw.replace(/-/g,"+").replace(/_/g,"/");var pad=body.length%4;' +
         'if(pad)body+="====".slice(pad);var data=JSON.parse(atob(body));' +
         'if(data&&typeof data.code==="string"&&typeof data.state==="string"&&data.code.length<2048&&data.state.length<2048){' +
         'next.searchParams.set("code",data.code);next.searchParams.set("state",data.state);location.replace(next.href);return}}}' +
-        'catch(e){}next.searchParams.set("error","access_denied");location.replace(next.href);' +
+        'catch(e){}next.searchParams.set("error","access_denied");location.replace(next.href)})()' +
         '</script>',
       { headers: { ...noStore, 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'no-referrer' } },
     );
@@ -72,8 +84,16 @@ export async function GET(request: NextRequest, context: RouteContext<'/auth/cal
     const response = redirect('');
     setLoginCookies(request, response, origin, session);
     return response;
-  } catch {
-    // Код, токены и тело ответа провайдера не должны попадать в логи или адрес страницы.
+  } catch (error) {
+    // В журнал попадает только текст сбоя. Код, токены и query в адресе туда не входят.
+    reportError(new Error(failureText(error)), {
+      component: 'AuthCallback',
+      functionName: 'GET',
+      method: 'GET',
+      path: '/auth/callback/' + provider,
+      routePath: '/auth/callback/[provider]',
+      routeType: 'route',
+    });
     return redirect('#failed');
   }
 }

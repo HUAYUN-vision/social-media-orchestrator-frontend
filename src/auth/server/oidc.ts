@@ -31,7 +31,38 @@ function client(provider: Provider) {
   );
   oidc.enableNonRepudiationChecks(config);
   config.timeout = 10;
+  // Ошибку обмена Telegram отдаёт как HTTP 200 с полем error. Библиотека ждёт access_token и теряет код ошибки.
+  if (provider === 'telegram') config[oidc.customFetch] = telegramFetch;
   return config;
+}
+
+async function telegramFetch(
+  url: string,
+  options: Parameters<NonNullable<oidc.Configuration[typeof oidc.customFetch]>>[1],
+) {
+  const requestBody =
+    options.body instanceof URLSearchParams || typeof options.body === 'string' ? options.body : undefined;
+  const response = await fetch(url, {
+    body: requestBody,
+    headers: options.headers,
+    method: options.method,
+    redirect: options.redirect,
+    signal: options.signal,
+  });
+  if (response.status !== 200 || !url.endsWith('/token')) return response;
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  const error = tokenErrorCode(body);
+  if (!error) return response;
+  return Response.json({ error }, { status: 400 });
+}
+
+function tokenErrorCode(body: unknown) {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  const error = body.error;
+  return typeof error === 'string' && /^[a-z0-9_]{1,64}$/.test(error) ? error : undefined;
 }
 
 function callback(origin: string, provider: Provider) {
@@ -87,12 +118,26 @@ export async function finishLogin(
 ) {
   const url = callback(origin, provider);
   url.search = collapseRepeatedParams(search);
-  const tokens = await oidc.authorizationCodeGrant(client(provider), url, {
-    pkceCodeVerifier: flow.verifier,
-    expectedState: flow.state,
-    expectedNonce: flow.nonce,
-    idTokenExpected: true,
-  });
+  const config = client(provider);
+  let tokens;
+  try {
+    // Документация Telegram требует client_id в теле даже при Basic.
+    tokens = await oidc.authorizationCodeGrant(
+      config,
+      url,
+      {
+        pkceCodeVerifier: flow.verifier,
+        expectedState: flow.state,
+        expectedNonce: flow.nonce,
+        idTokenExpected: true,
+      },
+      provider === 'telegram' ? { client_id: credentials(provider)?.id ?? '' } : undefined,
+    );
+  } catch (error) {
+    const code = tokenErrorCode(error);
+    if (provider === 'telegram' && code) throw new Error('Telegram token endpoint returned ' + code);
+    throw error;
+  }
   const claims = tokens.claims();
   if (!claims?.sub) throw new Error('Missing subject');
   const name = [claims.name, claims.preferred_username, claims.given_name].find(

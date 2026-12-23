@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { Script } from 'node:vm';
 
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,6 +65,14 @@ describe('OpenID Connect', () => {
     const body = new URLSearchParams(String(exchange.mock.calls[0]?.[1].body));
     expect(body.get('redirect_uri')).toBe(callbackUrl);
     expect(body.get('code_verifier')).toBe(telegram.flow.verifier);
+    expect(body.get('client_id')).toBe('123');
+    expect(body.has('client_secret')).toBe(false);
+    const headers = new Headers(exchange.mock.calls[0]?.[1].headers);
+    expect(headers.get('authorization')).toMatch(/^Basic /);
+    exchange.mockImplementationOnce(async () => Response.json({ error: 'invalid_grant' }, { status: 200 }));
+    await expect(
+      finishLogin(local, 'telegram', '?code=test&state=' + telegram.flow.state, telegram.flow),
+    ).rejects.toThrow('Telegram token endpoint returned invalid_grant');
 
     vi.stubEnv('NODE_ENV', 'production');
     const deployed = await beginLogin(origin, 'telegram');
@@ -156,6 +165,8 @@ describe('OpenID Connect', () => {
     const html = await pending.text();
     expect(html).toContain('tgAuthResult');
     expect(html).not.toContain(flow.value);
+    const script = html.slice(html.indexOf('<script>') + '<script>'.length, html.indexOf('</script>'));
+    expect(() => new Script(script)).not.toThrow();
   });
 
   it('не показывает ненастроенного провайдера', async () => {
