@@ -3,7 +3,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { profileCookie, sessionKey, type Session } from '@/auth/model';
+import { accountKey, profileCookie, sessionKey } from '@/auth/model';
 import { sessionBootstrap, showInitialAccount } from '@/auth/session-bootstrap';
 import { SessionProvider } from '@/auth/SessionProvider';
 import { indexedDbStore, type StoredRecord } from '@/shared/lib/local-state';
@@ -27,30 +27,39 @@ const header = (
 );
 
 function startPage() {
-  const read = { result: null as StoredRecord<Session> | null, onsuccess: vi.fn() };
-  const get = vi.fn(() => read);
+  const reads = new Map<string, { result: StoredRecord<unknown> | null; onsuccess: (() => void) | null }>();
+  const get = vi.fn((key: string) => {
+    const entry = { result: null as StoredRecord<unknown> | null, onsuccess: null as (() => void) | null };
+    reads.set(key, entry);
+    return entry;
+  });
   const request = {
     result: { transaction: () => ({ objectStore: () => ({ get }) }), close: vi.fn() },
-    onsuccess: vi.fn(),
+    onsuccess: null as (() => void) | null,
   };
   vi.stubGlobal('indexedDB', { open: () => request });
+  const read = vi.spyOn(indexedDbStore, 'read').mockResolvedValue(null);
   new Function(sessionBootstrap)();
   const container = document.body.appendChild(document.createElement('div'));
   container.innerHTML = renderToString(header);
   new Function(showInitialAccount)();
   return {
     container,
+    read,
     async finishRead(photoData?: string) {
-      request.onsuccess();
-      expect(get).toHaveBeenCalledWith(sessionKey);
-      read.result = {
+      request.onsuccess?.();
+      const session = reads.get(sessionKey);
+      const account = reads.get(accountKey('alice'));
+      if (!session || !account) throw new Error('IndexedDB reads were not started');
+      session.result = {
         value: {
           user: { id: 'alice', name: 'Алиса', provider: 'google', ...(photoData && { photo: 'v1', photoData }) },
           providers: ['google'],
         },
         updatedAt: 1,
       };
-      read.onsuccess();
+      session.onsuccess?.();
+      account.onsuccess?.();
       await window.smoSession?.ready;
     },
   };
@@ -59,6 +68,7 @@ function startPage() {
 afterEach(() => {
   vi.useRealTimers();
   delete window.smoSession;
+  delete window.smoAccount;
   document.cookie = profileCookie + '=; Max-Age=0; Path=/';
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -67,11 +77,10 @@ afterEach(() => {
 describe('Header', () => {
   it('показывает инициалы из IndexedDB до загрузки React и передаёт тот же снимок приложению', async () => {
     document.cookie = profileCookie + '=alice; Path=/';
-    const read = vi.spyOn(indexedDbStore, 'read').mockResolvedValue(null);
-    const fetch = vi.fn(() => new Promise<Response>(() => {}));
+    const fetch = vi.fn((_url: string) => new Promise<Response>(() => {}));
     vi.stubGlobal('fetch', fetch);
 
-    const { container, finishRead } = startPage();
+    const { container, read, finishRead } = startPage();
     const link = container.querySelector('a[href="/login"]');
     expect(link).not.toHaveTextContent('Войти');
     await finishRead();
@@ -85,18 +94,28 @@ describe('Header', () => {
     expect(screen.getByRole('link', { name: 'Безопасность' })).toHaveAttribute('href', '/profile/security');
     expect(screen.getByRole('link', { name: 'Сессии' })).toHaveAttribute('href', '/profile/sessions');
     expect(screen.getByRole('button', { name: 'Выйти из профиля' })).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: 'Обновление данных' })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(button).toHaveFocus();
     expect(screen.queryByRole('navigation')).toBeNull();
-    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-    expect(read).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/auth/session', '/auth/account']);
+    expect(read).not.toHaveBeenCalledWith(sessionKey);
   });
 
   it('показывает кешированное фото до гидратации и сохраняет его после проверки сессии', async () => {
     document.cookie = profileCookie + '=alice; Path=/';
     const photoData = 'data:image/webp;base64,UklGRg==';
     const remote = { user: { id: 'alice', name: 'Алиса', provider: 'google', photo: 'v1' }, providers: ['google'] };
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json(remote));
+    const fetch = vi.fn((url: string) =>
+      Promise.resolve(
+        Response.json(
+          url === '/auth/account'
+            ? { id: 'alice', account: { linked: ['google'], protected: false, sessions: [] } }
+            : remote,
+        ),
+      ),
+    );
     vi.stubGlobal('fetch', fetch);
     const write = vi.spyOn(indexedDbStore, 'write').mockImplementation(async (_, value) => ({ value, updatedAt: 2 }));
     const { container, finishRead } = startPage();
@@ -116,6 +135,7 @@ describe('Header', () => {
       expect.objectContaining({ headers: { 'x-avatar-version': 'v1' } }),
     );
     expect(button.querySelector('[data-photo]')).toHaveAttribute('data-photo', photoData);
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
   });
 
   it('не показывает прошлый профиль, если cookie изменилась во время чтения', async () => {
@@ -143,7 +163,7 @@ describe('Header', () => {
     expect(fetch).not.toHaveBeenCalled();
     await act(finishRead);
     expect(screen.getByRole('button', { name: /Алиса/ })).toHaveTextContent('А');
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('с cookie и пустым кешем ждёт проверки сессии, прежде чем показать вход', async () => {
@@ -155,8 +175,10 @@ describe('Header', () => {
     render(header);
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     expect(screen.queryByText('Войти')).toBeNull();
+    expect(screen.getByRole('progressbar', { name: 'Обновление данных' })).toBeInTheDocument();
     remote.resolve(Response.json({ user: null, providers: [] }));
     expect(await screen.findByRole('link', { name: 'Войти' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
   });
 
   it('без cookie показывает вход, не дожидаясь сети', () => {

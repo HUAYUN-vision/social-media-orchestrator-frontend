@@ -32,6 +32,27 @@ export async function GET(request: NextRequest, context: RouteContext<'/auth/cal
     return response;
   };
 
+  // Код из #tgAuthResult браузер серверу не передаёт. Страница читает фрагмент
+  // и возвращается сюда уже с query. Cookie входа при этом не сбрасываем.
+  if (
+    provider === 'telegram' &&
+    !request.nextUrl.searchParams.has('code') &&
+    !request.nextUrl.searchParams.has('error')
+  ) {
+    return new NextResponse(
+      '<!doctype html><meta charset="utf-8"><script>' +
+        'var next=new URL(location.pathname,location.origin);' +
+        'try{var raw=new URLSearchParams(location.hash.slice(1)).get("tgAuthResult");' +
+        'if(raw){var body=raw.replace(/-/g,"+").replace(/_/g,"/");var pad=body.length%4;' +
+        'if(pad)body+="====".slice(pad);var data=JSON.parse(atob(body));' +
+        'if(data&&typeof data.code==="string"&&typeof data.state==="string"&&data.code.length<2048&&data.state.length<2048){' +
+        'next.searchParams.set("code",data.code);next.searchParams.set("state",data.state);location.replace(next.href);return}}}' +
+        'catch(e){}next.searchParams.set("error","access_denied");location.replace(next.href);' +
+        '</script>',
+      { headers: { ...noStore, 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'no-referrer' } },
+    );
+  }
+
   try {
     const flow = flowSchema.parse(JSON.parse(request.cookies.get(flowCookie)?.value ?? 'null'));
     locale = flow.locale;

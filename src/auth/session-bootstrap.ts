@@ -1,6 +1,6 @@
 import { DB_NAME, STORE_NAME } from '@/shared/lib/local-state/indexed-db';
 
-import { photoDataPattern, profileCookie, providers, sessionKey, signedOut } from './model';
+import { accountKeyPrefix, photoDataPattern, profileCookie, providers, sessionKey, signedOut } from './model';
 
 // Стартует до разбора шапки. В общий HTML попадают только константы приложения.
 export const sessionBootstrap = `(() => {
@@ -14,35 +14,53 @@ export const sessionBootstrap = `(() => {
   document.head.append(gate);
   const timer = setTimeout(() => gate.remove(), 200);
   const preload = window.smoSession = { key: '${sessionKey}' };
+  const account = window.smoAccount = { key: '${accountKeyPrefix}' + id };
   preload.ready = new Promise((resolve) => {
     const request = indexedDB.open('${DB_NAME}');
     request.onupgradeneeded = () => request.transaction.abort();
     request.onerror = request.onblocked = () => resolve(null);
     request.onsuccess = () => {
       const db = request.result;
-      try {
-        const read = db.transaction('${STORE_NAME}').objectStore('${STORE_NAME}').get(preload.key);
-        read.onsuccess = () => resolve(read.result ?? null);
-        read.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      } finally {
+      const read = (key) => new Promise((done) => {
+        try {
+          const query = db.transaction('${STORE_NAME}').objectStore('${STORE_NAME}').get(key);
+          query.onsuccess = () => done(query.result ?? null);
+          query.onerror = () => done(null);
+        } catch {
+          done(null);
+        }
+      });
+      Promise.all([read(preload.key), read(account.key)]).then((found) => {
         db.close();
-      }
+        resolve(found);
+      });
     };
-  }).catch(() => null).then(record => {
+  }).catch(() => null).then((found) => {
+    const record = found?.[0] ?? null;
+    const stored = found?.[1] ?? null;
     const user = record?.value?.user;
-    const valid = provider => ${JSON.stringify(providers)}.includes(provider);
+    const valid = (provider) => ${JSON.stringify(providers)}.includes(provider);
     if (typeof record?.updatedAt === 'number' && Array.isArray(record.value?.providers) &&
         record.value.providers.every(valid) && user?.id === id && profile() === id &&
         typeof user.name === 'string' && valid(user.provider)) {
       preload.record = { value: record.value, updatedAt: record.updatedAt };
+    }
+    const value = stored?.value;
+    const sessions = value?.sessions;
+    const device = (item) => item && typeof item.id === 'string' && typeof item.current === 'boolean' &&
+      (item.device === null || typeof item.device === 'string') && valid(item.provider) &&
+      typeof item.created === 'number' && typeof item.seen === 'number';
+    if (typeof stored?.updatedAt === 'number' && profile() === id && typeof value?.protected === 'boolean' &&
+        Array.isArray(value.linked) && value.linked.every(valid) && Array.isArray(sessions) &&
+        sessions.every(device)) {
+      account.record = { value, updatedAt: stored.updatedAt };
     }
     return preload.record ?? null;
   }).finally(() => {
     clearTimeout(timer);
     gate.remove();
   });
+  account.ready = preload.ready.then(() => account.record ?? null);
 })();`;
 
 // Работает и при потоковой загрузке, когда чтение закончилось раньше разбора ссылки.

@@ -45,7 +45,13 @@ afterEach(() => {
 describe('SessionProvider', () => {
   it('показывает кеш до ответа и обновляет профиль сразу для всех потребителей', async () => {
     const remote = Promise.withResolvers<Response>();
-    const fetch = vi.fn(() => remote.promise);
+    const fetch = vi.fn((url: string) =>
+      url === '/auth/account'
+        ? Promise.resolve(
+            Response.json({ id: 'alice', account: { linked: ['google'], protected: false, sessions: [] } }),
+          )
+        : remote.promise,
+    );
     vi.stubGlobal('fetch', fetch);
     render(
       <SessionProvider>
@@ -54,7 +60,7 @@ describe('SessionProvider', () => {
       </SessionProvider>,
     );
     expect(await screen.findAllByText('Local')).toHaveLength(2);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/auth/session', '/auth/account']);
     expect(indexedDbStore.read).toHaveBeenCalledBefore(fetch);
     const fresh = { ...saved, user: { ...saved.user, name: 'Remote' } };
     remote.resolve(Response.json(fresh));
@@ -63,10 +69,13 @@ describe('SessionProvider', () => {
   });
 
   it('сохраняет профиль при сбое, затем удаляет его после подтверждённого истечения сессии', async () => {
-    const fetch = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(Response.json({ ...saved, user: null }));
+    let sessionCalls = 0;
+    const fetch = vi.fn(async (url: string) => {
+      if (url === '/auth/account') throw new Error('offline');
+      sessionCalls += 1;
+      if (sessionCalls === 1) throw new Error('offline');
+      return Response.json({ ...saved, user: null });
+    });
     vi.stubGlobal('fetch', fetch);
     mount();
     await screen.findByText('Local offline');
@@ -84,7 +93,14 @@ describe('SessionProvider', () => {
 
   it('выходит локально, игнорирует запоздалый ответ и завершает сессию при подключении', async () => {
     const remote = Promise.withResolvers<Response>();
-    const fetch = vi.fn().mockReturnValueOnce(remote.promise);
+    const fetch = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/auth/account') return new Promise<Response>(() => {});
+      if (init?.method === 'POST') {
+        document.cookie = profileCookie + '=; Max-Age=0; Path=/';
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return remote.promise;
+    });
     vi.stubGlobal('fetch', fetch);
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     mount();
@@ -95,17 +111,16 @@ describe('SessionProvider', () => {
     await screen.findByText('Guest offline');
     await act(async () => remote.resolve(Response.json(saved)));
     expect(await indexedDbStore.read(key)).toMatchObject({ value: { user: null } });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     online.mockReturnValue(true);
-    fetch
-      .mockImplementationOnce(async () => {
-        document.cookie = profileCookie + '=; Max-Age=0; Path=/';
-        return new Response(null, { status: 204 });
-      })
-      .mockResolvedValueOnce(Response.json({ ...saved, user: null }));
+    fetch.mockImplementationOnce(async () => {
+      document.cookie = profileCookie + '=; Max-Age=0; Path=/';
+      return new Response(null, { status: 204 });
+    });
+    fetch.mockResolvedValueOnce(Response.json({ ...saved, user: null }));
     fireEvent(window, new Event('online'));
     await waitFor(() =>
-      expect(fetch).toHaveBeenNthCalledWith(2, '/auth/session', expect.objectContaining({ method: 'POST' })),
+      expect(fetch).toHaveBeenCalledWith('/auth/session', expect.objectContaining({ method: 'POST' })),
     );
     await screen.findByText('Guest');
   });

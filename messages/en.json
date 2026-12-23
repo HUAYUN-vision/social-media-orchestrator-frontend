@@ -10,7 +10,8 @@
   },
   "Header": {
     "signIn": "Sign in",
-    "offline": "Offline"
+    "offline": "Offline",
+    "syncing": "Updating data"
   },
   "LocaleSwitcher": {
     "label": "Language",

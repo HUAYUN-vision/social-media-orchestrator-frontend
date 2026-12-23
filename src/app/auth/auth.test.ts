@@ -110,7 +110,12 @@ describe('OpenID Connect', () => {
     expect(rejected.headers.get('location')).toBe(origin + '/en/login#failed');
     expect(rejected.cookies.has('__Host-smo_session')).toBe(false);
     network.mockClear();
-    const result = await finish(state);
+    expect((await finish(state + '&state=other')).headers.get('location')).toBe(origin + '/en/login#failed');
+    expect(network).not.toHaveBeenCalled();
+    const result = await callback(
+      request(path + '?code=code&state=' + state + '&state=' + state, { [flow.name]: flow.value }),
+      context,
+    );
     expect(result.headers.get('location')).toBe(origin + '/en/login');
     expect(network).toHaveBeenCalledTimes(2);
     const cookie = result.cookies.get('__Host-smo_session')!;
@@ -138,6 +143,19 @@ describe('OpenID Connect', () => {
     expect(currentUser(first.token)?.name).toBe('Renamed');
     vi.advanceTimersByTime(sessionSeconds * 1000);
     expect(currentUser(first.token)).toBeNull();
+  });
+
+  it('возвращает страницу, которая забирает код Telegram из фрагмента, и не стирает cookie входа', async () => {
+    const context = { params: Promise.resolve({ provider: 'telegram' }) };
+    const init = await start(request('/auth/telegram/start?locale=ru'), context);
+    const flow = init.cookies.get('__Host-smo_flow')!;
+    const pending = await callback(request('/auth/callback/telegram', { [flow.name]: flow.value }), context);
+    expect(pending.status).toBe(200);
+    expect(pending.headers.get('content-type')).toContain('text/html');
+    expect(pending.cookies.get(flow.name)).toBeUndefined();
+    const html = await pending.text();
+    expect(html).toContain('tgAuthResult');
+    expect(html).not.toContain(flow.value);
   });
 
   it('не показывает ненастроенного провайдера', async () => {

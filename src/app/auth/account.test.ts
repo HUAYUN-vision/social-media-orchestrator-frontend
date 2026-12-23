@@ -267,7 +267,7 @@ it('возвращает пользователя в настройки посл
   const mock = vi.spyOn(oidc, 'finishLogin').mockResolvedValue({ subject, name: 'Telegram' });
   try {
     const context = { params: Promise.resolve({ provider: 'telegram' }) };
-    const link = request(user);
+    const link = request(user, undefined, '/auth/callback/telegram?code=code');
     link.cookies.set(flow.name, flow.value);
     const linked = await callback(link, context);
     expect(linked.headers.get('location')).toBe(origin + '/ru/profile/security#linked');
@@ -275,7 +275,7 @@ it('возвращает пользователя в настройки посл
     const loginFlow = (await start(request(user, undefined, '/auth/telegram/start?locale=ru'), context)).cookies.get(
       flow.name,
     )!;
-    const second = request(user);
+    const second = request(user, undefined, '/auth/callback/telegram?code=code');
     second.cookies.delete(cookie);
     second.cookies.delete(profileCookie);
     second.cookies.set(flow.name, loginFlow.value);

@@ -11,7 +11,7 @@ import styles from './account.module.css';
 
 export function ProfileForm({ user }: { user: User }) {
   const t = useTranslations('Account');
-  const { updateUser } = useSession();
+  const { updateUser, offline } = useSession();
   const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState<string>();
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>();
@@ -77,14 +77,19 @@ export function ProfileForm({ user }: { user: User }) {
             }}
           />
           <div className={styles.actions}>
-            <button type="button" className={styles.button} disabled={busy} onClick={() => input.current?.click()}>
+            <button
+              type="button"
+              className={styles.button}
+              disabled={busy || offline}
+              onClick={() => input.current?.click()}
+            >
               <Camera size={17} />
               {t(preview ? 'replace' : 'upload')}
             </button>
             {preview && (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || offline}
                 className={styles.danger}
                 onClick={() => {
                   setPhoto(null);
@@ -104,7 +109,7 @@ export function ProfileForm({ user }: { user: User }) {
         <input
           type="text"
           autoComplete="name"
-          disabled={busy}
+          disabled={busy || offline}
           value={displayName}
           required
           maxLength={100}
@@ -125,7 +130,9 @@ export function ProfileForm({ user }: { user: User }) {
         )}
         <button
           className={styles.primary}
-          disabled={busy || !displayName.trim() || saved || (displayName.trim() === user.name && photo === undefined)}
+          disabled={
+            offline || busy || !displayName.trim() || saved || (displayName.trim() === user.name && photo === undefined)
+          }
         >
           {t('save')}
         </button>

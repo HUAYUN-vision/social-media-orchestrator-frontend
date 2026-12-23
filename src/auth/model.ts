@@ -39,3 +39,34 @@ export type Account = {
   protected: boolean;
   sessions: DeviceSession[];
 };
+
+export const accountKeyPrefix = 'auth:account:';
+
+export function accountKey(id: string) {
+  return accountKeyPrefix + id;
+}
+
+function validDevice(value: unknown): value is DeviceSession {
+  if (!value || typeof value !== 'object') return false;
+  const session = value as DeviceSession;
+  return (
+    typeof session.id === 'string' &&
+    typeof session.current === 'boolean' &&
+    (session.device === null || typeof session.device === 'string') &&
+    isProvider(session.provider) &&
+    typeof session.created === 'number' &&
+    typeof session.seen === 'number'
+  );
+}
+
+export function validAccount(value: unknown): value is Account {
+  if (!value || typeof value !== 'object') return false;
+  const account = value as Account;
+  return (
+    typeof account.protected === 'boolean' &&
+    Array.isArray(account.linked) &&
+    account.linked.every(isProvider) &&
+    Array.isArray(account.sessions) &&
+    account.sessions.every(validDevice)
+  );
+}

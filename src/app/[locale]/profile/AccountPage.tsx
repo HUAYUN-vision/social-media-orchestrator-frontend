@@ -37,9 +37,8 @@ export function AccountPage({ section }: { section: Section }) {
                 </PageLink>
               ))}
             </nav>
-            {offline ? (
-              <p role="status">{t('offline')}</p>
-            ) : section === 'profile' ? (
+            {offline && <p role="status">{t('offline')}</p>}
+            {section === 'profile' ? (
               <ProfileForm key={user.id} user={user} />
             ) : (
               <Security key={user.id} id={user.id} sessions={section === 'sessions'} />

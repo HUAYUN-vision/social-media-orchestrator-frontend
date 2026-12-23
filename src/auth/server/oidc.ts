@@ -41,6 +41,20 @@ function callback(origin: string, provider: Provider) {
   return new URL(telegramCallback, (dev && telegramDevOrigin()) || origin);
 }
 
+// Страница oauth.telegram.org повторяет state и остальные параметры возврата.
+// Разные значения оставляем: библиотека их отклонит. Одинаковые копии схлопываем.
+function collapseRepeatedParams(search: string) {
+  const params = new URLSearchParams(search);
+  for (const name of new Set(params.keys())) {
+    const values = params.getAll(name);
+    if (values.length < 2 || new Set(values).size > 1) continue;
+    params.delete(name);
+    params.set(name, values[0]);
+  }
+  const query = params.toString();
+  return query ? '?' + query : '';
+}
+
 export async function beginLogin(origin: string, provider: Provider, linking = false) {
   const flow = {
     provider,
@@ -71,7 +85,7 @@ export async function finishLogin(
   },
 ) {
   const url = callback(origin, provider);
-  url.search = search;
+  url.search = collapseRepeatedParams(search);
   const tokens = await oidc.authorizationCodeGrant(client(provider), url, {
     pkceCodeVerifier: flow.verifier,
     expectedState: flow.state,

@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useSyncExternalStore, type ReactN
 import { useOnline } from '@/pwa/use-online';
 import { useLocalFirst, type UseLocalFirstOptions } from '@/shared/lib/local-state';
 
+import { AccountProvider } from './account-cache';
 import { isProvider, photoDataPattern, profileCookie, sessionKey, signedOut, type Session, type User } from './model';
 
 declare global {
@@ -79,6 +80,7 @@ type SessionState = {
   providers: Session['providers'] | undefined;
   offline: boolean;
   failed: boolean;
+  syncing: boolean;
   signingOut: boolean;
   refresh: () => void;
   logout: () => void;
@@ -94,7 +96,7 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const { value, pending, error, save, refresh } = useLocalFirst(sessionKey, fetchSession, {
+  const { value, pending, error, save, refresh, syncing } = useLocalFirst(sessionKey, fetchSession, {
     preload: typeof window === 'undefined' ? undefined : window.smoSession,
   });
   const online = useOnline();
@@ -165,13 +167,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         providers: session?.providers,
         offline: !online,
         failed: !!error,
+        syncing,
         signingOut: id === signedOut,
         logout,
         updateUser,
         refresh,
       }}
     >
-      {children}
+      <AccountProvider userId={user?.id ?? null} onUnauthorized={refresh}>
+        {children}
+      </AccountProvider>
     </SessionContext.Provider>
   );
 }

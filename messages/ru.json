@@ -10,7 +10,8 @@
   },
   "Header": {
     "signIn": "Войти",
-    "offline": "Нет сети"
+    "offline": "Нет сети",
+    "syncing": "Обновление данных"
   },
   "LocaleSwitcher": {
     "label": "Язык",

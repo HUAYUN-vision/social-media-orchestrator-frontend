@@ -12,6 +12,7 @@ const LOCALES = ['ru', 'en'];
 
 let hashSyncInFlight = false;
 let lastHashSyncAt = 0;
+let lastSwUpdateCheckAt = 0;
 
 function isSameOrigin(url) {
   return url.origin === self.location.origin;
@@ -172,6 +173,15 @@ async function cacheFirst(event, request, cacheName, url) {
   return response;
 }
 
+// Регистрация на странице с тем же адресом новый файл не сравнивает.
+// Полная загрузка вызывает проверку отсюда, даже если HTML и бандл ещё из кэша.
+function requestServiceWorkerUpdate() {
+  const now = Date.now();
+  if (now - lastSwUpdateCheckAt < 60_000) return Promise.resolve();
+  lastSwUpdateCheckAt = now;
+  return self.registration.update().catch(() => undefined);
+}
+
 async function syncAssetHashes() {
   const now = Date.now();
   if (hashSyncInFlight || now - lastHashSyncAt < HASH_SYNC_THROTTLE_MS) return;
@@ -260,7 +270,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (!isSameOrigin(url) || isNetworkOnly(url) || isRscRequest(request)) return;
+  if (!isSameOrigin(url)) return;
+  if (request.mode === 'navigate') event.waitUntil(requestServiceWorkerUpdate());
+  if (isNetworkOnly(url) || isRscRequest(request)) return;
 
   if (request.mode === 'navigate' && !hasLocalePrefix(url.pathname)) {
     event.respondWith(redirectUnprefixedNavigation(request));

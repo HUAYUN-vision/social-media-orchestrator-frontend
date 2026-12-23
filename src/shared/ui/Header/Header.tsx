@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { useAccount } from '@/auth/account-cache';
 import type { User } from '@/auth/model';
 import { sections } from '@/auth/sections';
 import { useSession } from '@/auth/SessionProvider';
@@ -20,12 +21,15 @@ const LOGO_HEIGHT = 40;
 const LOGO_WIDTH = Math.round((LOGO_HEIGHT * logo.width) / logo.height);
 
 export function Header() {
-  const { user, restoring, offline } = useSession();
+  const { user, restoring, offline, syncing } = useSession();
+  const cache = useAccount();
   const t = useTranslations('Metadata');
   const account = useTranslations('Header');
+  const updating = !offline && (syncing || cache.syncing);
 
   return (
     <header className={styles.header}>
+      {updating && <div className={styles.sync} role="progressbar" aria-label={account('syncing')} />}
       <Container className={styles.inner}>
         <PageLink href="/" className={styles.logo}>
           <Image src={logo} alt={t('title')} width={LOGO_WIDTH} height={LOGO_HEIGHT} priority unoptimized />

@@ -1,11 +1,12 @@
 import { Check, KeyRound, Laptop, RefreshCw, Smartphone } from 'lucide-react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { useAccount } from '@/auth/account-cache';
 import { requestAccount, type AccountError } from '@/auth/client';
 import { CodeField } from '@/auth/CodeField';
-import { providers, type Account, type DeviceSession, type Provider } from '@/auth/model';
+import { providers, validAccount, type DeviceSession, type Provider } from '@/auth/model';
 import { ProviderIcon } from '@/auth/ProviderIcon';
 import { useSession } from '@/auth/SessionProvider';
 
@@ -47,39 +48,23 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
   const auth = useTranslations('AuthPage');
   const loading = useTranslations('Loading');
   const locale = useLocale();
-  const { providers: available, logout, refresh } = useSession();
-  const [account, setAccount] = useState<Account>();
+  const { providers: available, logout, refresh, offline } = useSession();
+  const { account, syncing, failed, refresh: reload, save } = useAccount();
   const [prompt, setPrompt] = useState<Prompt>();
   const [error, setError] = useState<AccountError>();
   const [notice, setNotice] = useState<'success' | 'ended'>();
   const [busy, setBusy] = useState(false);
-  const revision = useRef(0);
-
-  const [version, load] = useReducer((version: number) => version + 1, 0);
 
   useEffect(() => {
-    let cancelled = false;
-    const current = ++revision.current;
-    void requestAccount('/auth/account').then((result) => {
-      if (cancelled || current !== revision.current) return;
-      if (!result.account || result.id !== id) {
-        setError(result.error ?? 'unauthorized');
-        if (result.error === 'unauthorized') refresh();
-        return;
-      }
-      setAccount(result.account);
-      setError(undefined);
-      if (!sessions) {
-        const hash = location.hash;
-        if (hash === '#linked') setNotice('success');
-        if (hash === '#failed' || hash === '#conflict') setError(hash === '#failed' ? 'failed' : 'conflict');
-        if (hash) history.replaceState(history.state, '', location.pathname);
-      }
+    if (sessions) return;
+    const hash = location.hash;
+    if (!hash) return;
+    history.replaceState(history.state, '', location.pathname);
+    void Promise.resolve().then(() => {
+      if (hash === '#linked') setNotice('success');
+      if (hash === '#failed' || hash === '#conflict') setError(hash === '#failed' ? 'failed' : 'conflict');
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [id, sessions, refresh, version]);
+  }, [sessions]);
 
   function show(next?: Prompt) {
     setError(undefined);
@@ -88,7 +73,6 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
   }
 
   async function submit(command: object, code?: FormDataEntryValue | null) {
-    revision.current++;
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
@@ -107,7 +91,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
       logout();
       return;
     }
-    if (result.account) setAccount(result.account);
+    if (validAccount(result.account)) await save(result.account).catch(reload);
     if (result.setup) setPrompt({ action: 'enable', ...result.setup });
     else if (result.codes) setPrompt({ action: 'codes', codes: result.codes });
     else {
@@ -118,10 +102,10 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
 
   const alert = error && <p role="alert">{t(error)}</p>;
   if (!account)
-    return error ? (
+    return failed && !syncing ? (
       <div className={styles.card}>
-        {alert}
-        <button className={styles.button} onClick={load}>
+        {alert ?? <p role="alert">{t('failed')}</p>}
+        <button className={styles.button} onClick={reload}>
           {auth('retry')}
         </button>
       </div>
@@ -146,7 +130,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
               <h2>{t('devices')}</h2>
               <p>{t('devicesHint')}</p>
             </div>
-            <button className={styles.button} aria-label={auth('retry')} title={auth('retry')} onClick={load}>
+            <button className={styles.button} aria-label={auth('retry')} title={auth('retry')} onClick={reload}>
               <RefreshCw size={17} />
             </button>
           </div>
@@ -165,7 +149,11 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                   </p>
                   <p>{t('seen', { date: dates.format(session.seen) })}</p>
                 </div>
-                <button className={styles.danger} onClick={() => show({ action: 'revoke', session })}>
+                <button
+                  className={styles.danger}
+                  disabled={offline}
+                  onClick={() => show({ action: 'revoke', session })}
+                >
                   {t('end')}
                 </button>
               </div>
@@ -188,7 +176,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                 <p className={factor ? styles.good : undefined}>{t(factor ? 'enabled' : 'disabled')}</p>
               </div>
               <button
-                disabled={busy}
+                disabled={busy || offline}
                 className={factor ? styles.button : styles.primary}
                 onClick={() => (factor ? show({ action: 'disable' }) : submit({ action: 'setup' }))}
               >
@@ -213,7 +201,11 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                     {t('linked')}
                   </span>
                 ) : available?.includes(provider) ? (
-                  <button className={styles.button} disabled={busy} onClick={() => show({ action: 'link', provider })}>
+                  <button
+                    className={styles.button}
+                    disabled={busy || offline}
+                    onClick={() => show({ action: 'link', provider })}
+                  >
                     {t('link')}
                   </button>
                 ) : (
@@ -294,7 +286,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                 <button type="button" className={styles.button} disabled={busy} onClick={() => show()}>
                   {t('cancel')}
                 </button>
-                <button className={styles.primary} disabled={busy}>
+                <button className={styles.primary} disabled={busy || offline}>
                   {t(prompt.action === 'link' ? 'continue' : 'confirm')}
                 </button>
               </div>

@@ -24,12 +24,14 @@ type RecordState<T> = {
 type PhaseState = {
   key: string;
   pending: boolean;
+  syncing: boolean;
   error: unknown;
 };
 
 /**
  * Значение сначала берётся из IndexedDB, затем обновляется с сервера.
  * `save` пишет в IndexedDB сразу, не дожидаясь сети.
+ * `syncing` остаётся истинным, пока не завершился текущий запрос к серверу.
  */
 export function useLocalFirst<T>(
   key: string,
@@ -39,7 +41,7 @@ export function useLocalFirst<T>(
   const store = options?.store ?? indexedDbStore;
   const fetchRemoteRef = useRef(fetchRemote);
   const pushRemoteRef = useRef(options?.pushRemote);
-  const [revision, refresh] = useReducer((version: number) => version + 1, 0);
+  const [revision, bump] = useReducer((version: number) => version + 1, 0);
   const requestId = useRef(0);
 
   useLayoutEffect(() => {
@@ -51,10 +53,17 @@ export function useLocalFirst<T>(
   const [record, setRecord] = useState<RecordState<T> | null>(() =>
     preload?.key === key && preload.record ? { key, source: 'local', ...preload.record } : null,
   );
-  const [phase, setPhase] = useState<PhaseState>({ key: '', pending: true, error: null });
+  const [phase, setPhase] = useState<PhaseState>({ key: '', pending: true, syncing: true, error: null });
+  const refresh = useCallback(() => {
+    // Иначе ответ предыдущего запроса успевает погасить индикатор нового.
+    requestId.current += 1;
+    setPhase((current) => ({ ...current, syncing: true }));
+    bump();
+  }, []);
 
   const visible = record?.key === key ? record : null;
   const pending = phase.key !== key || phase.pending;
+  const syncing = phase.key !== key || phase.syncing;
   const error = phase.key === key ? phase.error : null;
 
   useEffect(() => {
@@ -74,7 +83,7 @@ export function useLocalFirst<T>(
       },
     }).then((result) => {
       if (!isCurrent()) return;
-      setPhase({ key, pending: false, error: result.error });
+      setPhase({ key, pending: false, syncing: false, error: result.error });
     });
     return () => {
       active = false;
@@ -90,13 +99,14 @@ export function useLocalFirst<T>(
         const saved = await store.write(key, next);
         if (!isCurrent()) return;
         setRecord({ key, value: saved.value, source: 'local', updatedAt: saved.updatedAt });
-        setPhase({ key, pending: false, error: null });
+        setPhase({ key, pending: false, syncing: false, error: null });
       });
       if (!isCurrent()) return;
 
       const pushRemote = pushRemoteRef.current;
       if (!pushRemote) return;
 
+      setPhase({ key, pending: false, syncing: true, error: null });
       try {
         const remote = await pushRemote(next);
         if (!isCurrent()) return;
@@ -105,14 +115,14 @@ export function useLocalFirst<T>(
           const synced = await store.write(key, remote);
           if (!isCurrent()) return;
           setRecord({ key, value: synced.value, source: 'remote', updatedAt: synced.updatedAt });
-          setPhase({ key, pending: false, error: null });
+          setPhase({ key, pending: false, syncing: false, error: null });
         });
       } catch (caught) {
         if (!isCurrent()) return;
-        setPhase({ key, pending: false, error: caught });
+        setPhase({ key, pending: false, syncing: false, error: caught });
       }
     },
-    [key, store],
+    [key, setPhase, store],
   );
 
   return {
@@ -121,6 +131,7 @@ export function useLocalFirst<T>(
     updatedAt: visible?.updatedAt ?? null,
     error,
     pending,
+    syncing,
     save,
     refresh,
   };

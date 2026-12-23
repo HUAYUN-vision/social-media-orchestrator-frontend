@@ -29,6 +29,7 @@ describe('useLocalFirst', () => {
     await waitFor(() => expect(result.current.value).toBe('local'));
     expect(result.current.source).toBe('local');
     expect(result.current.pending).toBe(true);
+    expect(result.current.syncing).toBe(true);
 
     await act(async () => {
       remote.resolve('server');
@@ -37,6 +38,7 @@ describe('useLocalFirst', () => {
     await waitFor(() => expect(result.current.value).toBe('server'));
     expect(result.current.source).toBe('remote');
     expect(result.current.pending).toBe(false);
+    expect(result.current.syncing).toBe(false);
     expect(result.current.error).toBeNull();
     await expect(store.read<string>('profile')).resolves.toMatchObject({ value: 'server' });
   });
@@ -99,5 +101,32 @@ describe('useLocalFirst', () => {
     expect(result.current.value).toBe('typed-from-server');
     expect(result.current.source).toBe('remote');
     await expect(store.read<string>('profile')).resolves.toMatchObject({ value: 'typed-from-server' });
+  });
+
+  it('повторный запрос держит индикатор синхронизации, не стирая текущее значение', async () => {
+    const store = createMemoryStore();
+    await store.write('profile', 'local');
+    let attempt = 0;
+    const second = deferred<string>();
+
+    const { result } = renderHook(() =>
+      useLocalFirst('profile', () => {
+        attempt += 1;
+        return attempt === 1 ? Promise.resolve('server') : second.promise;
+      }),
+    );
+
+    await waitFor(() => expect(result.current.syncing).toBe(false));
+    expect(result.current.value).toBe('server');
+
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.syncing).toBe(true));
+    expect(result.current.value).toBe('server');
+
+    await act(async () => {
+      second.resolve('fresh');
+    });
+    await waitFor(() => expect(result.current.value).toBe('fresh'));
+    expect(result.current.syncing).toBe(false);
   });
 });
