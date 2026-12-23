@@ -104,6 +104,18 @@ describe('Security', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
+  it('не показывает гостю страницу сессий и кнопку входа', async () => {
+    document.cookie = profileCookie + '=; Max-Age=0; Path=/';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ user: null, providers: [] })));
+
+    renderAccount('sessions');
+
+    const page = screen.getByRole('main');
+    expect(page).toHaveAttribute('aria-busy', 'true');
+    expect(page).not.toHaveTextContent('Войти');
+    expect(screen.queryByRole('heading', { name: 'Мой аккаунт' })).toBeNull();
+  });
+
   it('показывает сохранённый профиль без сети и не даёт его менять', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     vi.stubGlobal(

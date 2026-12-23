@@ -38,10 +38,10 @@ export default function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Пропускаем API, health, иконки, служебные файлы Next.js и всё, что содержит точку (статика).
+  // Пропускаем API, health, журнал ошибок, иконки, служебные файлы Next.js и всё, что содержит точку (статика).
   // Манифест — исключение: у него точка в имени, но ответ зависит от языка запроса.
   matcher: [
     '/manifest.webmanifest',
-    '/((?!api|auth(?:/|$)|_next|_vercel|health(?:/|$)|icon(?:/|$)|apple-icon(?:/|$)|apple-touch-icon(?:/|$)|apple-startup(?:/|$)|.*\\..*).*)',
+    '/((?!api|auth(?:/|$)|_next|_vercel|health(?:/|$)|error-reports(?:/|$)|icon(?:/|$)|apple-icon(?:/|$)|apple-touch-icon(?:/|$)|apple-startup(?:/|$)|.*\\..*).*)',
   ],
 };

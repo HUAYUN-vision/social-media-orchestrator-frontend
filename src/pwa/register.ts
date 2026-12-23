@@ -1,3 +1,5 @@
+import { reportError } from '@/shared/lib/report-error';
+
 const UPDATE_INTERVAL_MS = 60 * 60 * 1000;
 const UPDATE_THROTTLE_MS = 60_000;
 
@@ -53,6 +55,11 @@ export function registerServiceWorker(): void {
       window.setInterval(checkForUpdate, UPDATE_INTERVAL_MS);
     })
     .catch((error: unknown) => {
-      console.error('Service worker registration failed', error);
+      reportError(error, {
+        origin: 'catch',
+        component: 'ServiceWorker',
+        functionName: 'registerServiceWorker',
+        input: { scope: '/' },
+      });
     });
 }

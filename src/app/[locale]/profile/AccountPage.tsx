@@ -13,37 +13,27 @@ import { Security } from './Security';
 export function AccountPage({ section }: { section: Section }) {
   const { user, restoring, offline } = useSession();
   const t = useTranslations('Account');
-  const header = useTranslations('Header');
+  if (restoring || !user) {
+    return <main className={styles.main} aria-busy="true" />;
+  }
+
   return (
     <main className={styles.main}>
       <div className={styles.content}>
         <h1>{t('title')}</h1>
-        {restoring ? (
-          <div aria-busy="true" />
-        ) : !user ? (
-          <div className={styles.card}>
-            <p>{t('guest')}</p>
-            <PageLink className={styles.primary} href="/login">
-              {header('signIn')}
+        <nav className={styles.tabs} aria-label={t('title')}>
+          {sections.map(({ href, title, icon: Icon }) => (
+            <PageLink href={href} key={href} aria-current={section === title ? 'page' : undefined}>
+              <Icon size={18} />
+              {t(title)}
             </PageLink>
-          </div>
+          ))}
+        </nav>
+        {offline && <p role="status">{t('offline')}</p>}
+        {section === 'profile' ? (
+          <ProfileForm key={user.id} user={user} />
         ) : (
-          <>
-            <nav className={styles.tabs} aria-label={t('title')}>
-              {sections.map(({ href, title, icon: Icon }) => (
-                <PageLink href={href} key={href} aria-current={section === title ? 'page' : undefined}>
-                  <Icon size={18} />
-                  {t(title)}
-                </PageLink>
-              ))}
-            </nav>
-            {offline && <p role="status">{t('offline')}</p>}
-            {section === 'profile' ? (
-              <ProfileForm key={user.id} user={user} />
-            ) : (
-              <Security key={user.id} id={user.id} sessions={section === 'sessions'} />
-            )}
-          </>
+          <Security key={user.id} id={user.id} sessions={section === 'sessions'} />
         )}
       </div>
     </main>

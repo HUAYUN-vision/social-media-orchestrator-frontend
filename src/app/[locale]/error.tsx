@@ -12,7 +12,7 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
   const digest = readErrorDigest(error);
 
   useEffect(() => {
-    reportError(error);
+    reportError(error, { origin: 'boundary', component: 'ErrorPage' });
   }, [error]);
 
   return (

@@ -2,7 +2,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import proxy from './proxy';
+import proxy, { config } from './proxy';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -19,6 +19,10 @@ it('держит HTML оболочки в кэше браузера месяц',
   expect(proxy(document('/en/login')).headers.get('Cache-Control')).toBe(
     'private, max-age=2592000, stale-while-revalidate=2592000',
   );
+});
+
+it('не прогоняет журнал ошибок через middleware локали', () => {
+  expect(config.matcher.join('\n')).toContain('error-reports');
 });
 
 it('не кэширует HTML в dev, RSC и чужие адреса', () => {
