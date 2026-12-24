@@ -1,27 +1,24 @@
 :root {
-  --color-background: #ffffff;
-  --color-foreground: #171717;
-  --color-muted: #525252;
-  --color-border: #e5e5e5;
-  --color-surface: #fafafa;
-  --color-surface-hover: #f0f0f0;
-  --color-accent: #2563eb;
-  --color-danger: #dc2626;
-  --color-backdrop: rgb(0 0 0 / 40%);
+  /* data-theme фиксирует схему. Без атрибута light-dark() следует системе. */
+  color-scheme: light dark;
+  background-color: var(--color-background);
+  --color-background: light-dark(#ffffff, #0a0a0a);
+  --color-foreground: light-dark(#171717, #ededed);
+  --color-muted: light-dark(#525252, #a3a3a3);
+  --color-border: light-dark(#e5e5e5, #262626);
+  --color-surface: light-dark(#fafafa, #171717);
+  --color-surface-hover: light-dark(#f0f0f0, #262626);
+  --color-accent: light-dark(#2563eb, #60a5fa);
+  --color-danger: light-dark(#dc2626, #f87171);
+  --color-backdrop: light-dark(rgb(0 0 0 / 40%), rgb(0 0 0 / 60%));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-background: #0a0a0a;
-    --color-foreground: #ededed;
-    --color-muted: #a3a3a3;
-    --color-border: #262626;
-    --color-surface: #171717;
-    --color-surface-hover: #262626;
-    --color-accent: #60a5fa;
-    --color-danger: #f87171;
-    --color-backdrop: rgb(0 0 0 / 60%);
-  }
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 *,
@@ -33,10 +30,6 @@
 * {
   margin: 0;
   padding: 0;
-}
-
-html {
-  color-scheme: light dark;
 }
 
 body {

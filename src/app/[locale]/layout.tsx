@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from 'next';
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
@@ -11,6 +11,8 @@ import { SessionProvider } from '@/auth/SessionProvider';
 import { routing } from '@/i18n/routing';
 import { resolveSiteOrigin } from '@/shared/config/site-origin';
 import { socialMetadata } from '@/shared/config/social-metadata';
+import { themeBootstrap } from '@/shared/theme/theme';
+import { ThemeSync } from '@/shared/theme/ThemeSync';
 import { Header } from '@/shared/ui/Header';
 
 import { AppleLaunchHead } from '../apple-launch-head';
@@ -19,13 +21,6 @@ import '../globals.css';
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }
-
-export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#0a0a0a' },
-  ],
-};
 
 export async function generateMetadata({ params }: LayoutProps<'/[locale]'>): Promise<Metadata> {
   const { locale } = await params;
@@ -68,9 +63,12 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
   const t = await getTranslations({ locale, namespace: 'Metadata' });
 
   return (
-    <html lang={locale}>
-      <AppleLaunchHead title={t('title')} />
+    <html lang={locale} suppressHydrationWarning>
+      <AppleLaunchHead title={t('title')}>
+        <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
+      </AppleLaunchHead>
       <body>
+        <ThemeSync />
         <script dangerouslySetInnerHTML={{ __html: sessionBootstrap }} />
         <Suspense fallback={null}>
           <SocialPreviewMarker />

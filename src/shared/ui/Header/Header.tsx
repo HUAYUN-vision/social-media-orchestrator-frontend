@@ -14,6 +14,7 @@ import logo from '@/shared/assets/app-icon-solid.png';
 import { Avatar } from '@/shared/ui/Avatar/Avatar';
 import { Container } from '@/shared/ui/Container';
 import { LocaleSwitcher } from '@/shared/ui/LocaleSwitcher';
+import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 
 import styles from './Header.module.css';
 
@@ -39,18 +40,21 @@ export function Header() {
           {user ? (
             <AccountMenu key={user.id} user={user} />
           ) : (
-            <PageLink href="/login" className={styles.account}>
-              {offline && (
-                <span className={styles.offline} aria-label={account('offline')} title={account('offline')} />
-              )}
-              {restoring ? (
-                <span id="initial-account" data-sign-in={account('signIn')} suppressHydrationWarning>
-                  …
-                </span>
-              ) : (
-                account('signIn')
-              )}
-            </PageLink>
+            <>
+              <ThemeToggle compact />
+              <PageLink href="/login" className={styles.account}>
+                {offline && (
+                  <span className={styles.offline} aria-label={account('offline')} title={account('offline')} />
+                )}
+                {restoring ? (
+                  <span id="initial-account" data-sign-in={account('signIn')} suppressHydrationWarning>
+                    …
+                  </span>
+                ) : (
+                  account('signIn')
+                )}
+              </PageLink>
+            </>
           )}
         </div>
       </Container>
@@ -111,7 +115,8 @@ function AccountMenu({ user }: { user: User }) {
               {t(title)}
             </PageLink>
           ))}
-          <button type="button" onClick={logout}>
+          <ThemeToggle />
+          <button type="button" className={styles.logout} onClick={logout}>
             <LogOut size={18} />
             {t('logout')}
           </button>

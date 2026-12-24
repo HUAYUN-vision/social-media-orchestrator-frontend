@@ -2,14 +2,8 @@
   min-height: calc(100dvh - 65px);
   background: var(--color-surface);
   padding: clamp(24px, 5vw, 56px) 16px;
-  --success: #087457;
+  --success: light-dark(#087457, #63d7ab);
   --wash: color-mix(in srgb, var(--color-accent) 9%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-  .main {
-    --success: #63d7ab;
-  }
 }
 
 .content {

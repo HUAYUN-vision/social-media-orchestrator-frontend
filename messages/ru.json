@@ -13,6 +13,9 @@
     "offline": "Нет сети",
     "syncing": "Обновление данных"
   },
+  "Theme": {
+    "dark": "Тёмная тема"
+  },
   "LocaleSwitcher": {
     "label": "Язык",
     "current": "Язык: {language}",

@@ -68,8 +68,7 @@
 }
 
 .actions {
-  display: grid;
-  grid-template-columns: auto auto;
+  display: flex;
   align-items: center;
   gap: 16px;
 }
@@ -192,13 +191,13 @@
   border-radius: 10px;
 }
 
-.menu button {
+.logout {
   color: var(--color-danger);
   margin-top: 6px;
   position: relative;
 }
 
-.menu button::before {
+.logout::before {
   content: '';
   position: absolute;
   inset: -3px 0 auto;

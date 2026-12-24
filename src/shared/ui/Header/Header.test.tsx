@@ -70,6 +70,9 @@ afterEach(() => {
   delete window.smoSession;
   delete window.smoAccount;
   document.cookie = profileCookie + '=; Max-Age=0; Path=/';
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.remove());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -90,7 +93,10 @@ describe('Header', () => {
 
     render(header, { container, hydrate: true });
     const button = screen.getByRole('button', { name: /Алиса/ });
+    expect(screen.queryByRole('switch', { name: 'Тёмная тема' })).toBeNull();
     fireEvent.click(button);
+    const menu = screen.getByRole('navigation', { name: 'Мой аккаунт' });
+    expect(menu).toContainElement(screen.getByRole('switch', { name: 'Тёмная тема' }));
     expect(screen.getByRole('link', { name: 'Безопасность' })).toHaveAttribute('href', '/profile/security');
     expect(screen.getByRole('link', { name: 'Сессии' })).toHaveAttribute('href', '/profile/sessions');
     expect(screen.getByRole('button', { name: 'Выйти из профиля' })).toBeVisible();
@@ -189,5 +195,27 @@ describe('Header', () => {
     );
     render(header);
     expect(screen.getByRole('link', { name: 'Войти' })).toBeInTheDocument();
+  });
+
+  it('переключает светлую и тёмную тему тумблером', () => {
+    vi.spyOn(indexedDbStore, 'read').mockResolvedValue(null);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    render(header);
+    const theme = screen.getByRole('switch', { name: 'Тёмная тема' });
+    expect(theme).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(theme);
+    expect(theme).toHaveAttribute('aria-checked', 'true');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('smo-theme')).toBe('dark');
+    expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', '#0a0a0a');
+
+    fireEvent.click(theme);
+    expect(theme).toHaveAttribute('aria-checked', 'false');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('smo-theme')).toBe('light');
   });
 });

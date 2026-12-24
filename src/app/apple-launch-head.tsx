@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { appleSplashLinks, appleTouchIconLinks } from '@/shared/config/apple-splash';
 
 /**
@@ -6,9 +8,10 @@ import { appleSplashLinks, appleTouchIconLinks } from '@/shared/config/apple-spl
  * `icon` и `apple-touch-icon`, но не `apple-touch-startup-image` и не
  * `apple-mobile-web-app-capable`. Без capable в head splash не включается.
  */
-export function AppleLaunchHead({ title }: { title: string }) {
+export function AppleLaunchHead({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <head>
+      {children}
       <meta name="mobile-web-app-capable" content="yes" />
       <meta name="apple-mobile-web-app-capable" content="yes" />
       <meta name="apple-mobile-web-app-title" content={title} />

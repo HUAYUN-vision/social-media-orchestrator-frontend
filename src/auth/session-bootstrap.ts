@@ -18,7 +18,8 @@ export const sessionBootstrap = `(() => {
   if (!id || id === '${signedOut}') return;
 
   const gate = document.createElement('style');
-  gate.textContent = 'body { visibility: hidden }';
+  // Фон body остаётся: visibility на самом body прячет его, и статус-бар iOS белеет.
+  gate.textContent = 'body > * { visibility: hidden }';
   document.head.append(gate);
   const timer = setTimeout(() => gate.remove(), 200);
   const preload = window.smoSession = { key: '${sessionKey}' };

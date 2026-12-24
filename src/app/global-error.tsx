@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 
 import { readErrorDigest, reportError } from '@/shared/lib/report-error';
+import { themeBootstrap } from '@/shared/theme/theme';
 import { ErrorScreen } from '@/shared/ui/ErrorScreen';
 
 import './globals.css';
@@ -16,8 +17,9 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
   }, [error]);
 
   return (
-    <html lang="ru">
+    <html lang="ru" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
         <title>Что-то пошло не так / Something went wrong</title>
       </head>
       <body>

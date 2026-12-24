@@ -13,6 +13,9 @@
     "offline": "Offline",
     "syncing": "Updating data"
   },
+  "Theme": {
+    "dark": "Dark theme"
+  },
   "LocaleSwitcher": {
     "label": "Language",
     "current": "Language: {language}",
