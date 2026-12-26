@@ -8,7 +8,9 @@ const handleI18n = createMiddleware(routing);
 // У этих страниц общий HTML. Сессию и данные профиля браузер получает отдельно.
 const shells = new Set(
   routing.locales.flatMap((locale) =>
-    ['', '/login', '/profile', '/profile/security', '/profile/sessions'].map((path) => '/' + locale + path),
+    ['', '/login', '/profile', '/profile/security', '/profile/sessions', '/profile/social'].map(
+      (path) => '/' + locale + path,
+    ),
   ),
 );
 

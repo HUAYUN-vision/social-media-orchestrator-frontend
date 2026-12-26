@@ -5,6 +5,10 @@ import { registerServerSink, reportError } from '@/shared/lib/report-error';
 // Журнал на node:sqlite. В edge-runtime файла нет, там остаётся только строка в консоли.
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'edge') return;
+  if (process.env.NEXT_RUNTIME === 'nodejs' && process.env.TELEGRAM_API_ID) {
+    const { startTelegram } = await import('@/auth/server/social');
+    startTelegram();
+  }
   const { recordError } = await import('@/shared/lib/error-log.server');
   registerServerSink((event) => recordError(event));
 }

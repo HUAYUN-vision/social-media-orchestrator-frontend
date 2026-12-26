@@ -6,6 +6,7 @@ import { securityHeaders } from './src/shared/config/security-headers';
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ['teleproto'],
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,

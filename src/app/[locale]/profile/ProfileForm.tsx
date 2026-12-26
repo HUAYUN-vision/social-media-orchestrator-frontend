@@ -1,11 +1,12 @@
-import { Camera, Check } from 'lucide-react';
+import { Camera } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 
-import { requestAccount, type AccountError } from '@/auth/client';
+import { requestAccount } from '@/auth/client';
 import type { User } from '@/auth/model';
 import { useSession } from '@/auth/SessionProvider';
 import { Avatar } from '@/shared/ui/Avatar/Avatar';
+import { useToast } from '@/shared/ui/Toast';
 
 import styles from './account.module.css';
 
@@ -16,8 +17,8 @@ export function ProfileForm({ user }: { user: User }) {
   const [name, setName] = useState<string>();
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<AccountError>();
   const [saved, setSaved] = useState(false);
+  const { show: notify, clear: dismiss, node: toastNode } = useToast();
   const preview = photo === undefined ? user.photoData : photo?.preview;
   const displayName = name ?? user.name;
 
@@ -32,10 +33,10 @@ export function ProfileForm({ user }: { user: User }) {
     if (!file) return;
     setSaved(false);
     if (!['image/jpeg', 'image/webp', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      setError('badPhoto');
+      notify('bad', t('badPhoto'));
       return;
     }
-    setError(undefined);
+    dismiss();
     setPhoto({ file, preview: URL.createObjectURL(file) });
   }
 
@@ -46,18 +47,20 @@ export function ProfileForm({ user }: { user: User }) {
         event.preventDefault();
         setBusy(true);
         setSaved(false);
+        dismiss();
         const data = new FormData();
         data.set('name', displayName.trim());
         data.set('id', user.id);
         if (photo) data.set('photo', photo.file);
         if (photo === null) data.set('remove', 'true');
         const result = await requestAccount('/auth/profile', data);
-        setError(result.error);
+        if (result.error) notify('bad', t(result.error));
         if (result.user) {
           await updateUser(result.user);
           setSaved(true);
           setName(undefined);
           setPhoto(undefined);
+          notify('good', t('saved'));
         }
         setBusy(false);
       }}
@@ -94,7 +97,7 @@ export function ProfileForm({ user }: { user: User }) {
                 onClick={() => {
                   setPhoto(null);
                   setSaved(false);
-                  setError(undefined);
+                  dismiss();
                 }}
               >
                 {t('remove')}
@@ -116,18 +119,12 @@ export function ProfileForm({ user }: { user: User }) {
           onChange={(event) => {
             setName(event.target.value);
             setSaved(false);
-            setError(undefined);
+            dismiss();
           }}
         />
       </label>
-      {error && <p role="alert">{t(error)}</p>}
+      {toastNode}
       <div className={styles.footer}>
-        {saved && (
-          <span role="status" className={styles.good}>
-            <Check size={16} />
-            {t('saved')}
-          </span>
-        )}
         <button
           className={styles.primary}
           disabled={

@@ -169,7 +169,9 @@ describe('Security', () => {
       expect.objectContaining({ command: { action: 'prompts', point: 'login', enabled: false }, code: '123456' }),
     ]);
     expect(screen.getByRole('switch', { name: 'Новый вход на устройстве' })).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByRole('status')).toHaveTextContent('Изменения сохранены');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Изменения сохранены');
+    expect(status.closest('section')).toBeNull();
   });
 
   it('меняет пункт без кода, если подтверждение этих настроек выключено', async () => {

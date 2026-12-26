@@ -9,6 +9,7 @@ import { PageLink } from '@/i18n/PageLink';
 import styles from './account.module.css';
 import { ProfileForm } from './ProfileForm';
 import { Security } from './Security';
+import { Social } from './Social';
 
 export function AccountPage({ section }: { section: Section }) {
   const { user, restoring, offline } = useSession();
@@ -32,6 +33,8 @@ export function AccountPage({ section }: { section: Section }) {
         {offline && <p role="status">{t('offline')}</p>}
         {section === 'profile' ? (
           <ProfileForm key={user.id} user={user} />
+        ) : section === 'social' ? (
+          <Social key={user.id} id={user.id} />
         ) : (
           <Security key={user.id} id={user.id} sessions={section === 'sessions'} />
         )}

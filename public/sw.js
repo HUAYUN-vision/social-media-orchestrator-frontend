@@ -46,7 +46,7 @@ const PINNED_PAGES = LOCALES.flatMap((locale) => ['/' + locale, '/' + locale + '
 const SHELL_PATHS = [
   ...PINNED_PAGES,
   ...LOCALES.flatMap((locale) =>
-    ['/profile', '/profile/security', '/profile/sessions'].map((path) => '/' + locale + path),
+    ['/profile', '/profile/security', '/profile/sessions', '/profile/social'].map((path) => '/' + locale + path),
   ),
 ];
 const LAST_LOCALE = '/.offline-locale';

@@ -38,8 +38,9 @@ npm run dev        # http://localhost:3000
 
 1. Задайте серверную переменную `SITE_URL` с публичным HTTPS-адресом сайта без пути. Локально по умолчанию используется текущий адрес на localhost или 127.0.0.1. Прокси должен передавать исходный Host.
 2. Создайте OAuth-клиент типа Web application в [Google Cloud](https://developers.google.com/identity/openid-connect/openid-connect), настройте экран согласия и зарегистрируйте точный redirect URI `https://example.com/auth/callback/google`. Задайте `GOOGLE_CLIENT_ID` и `GOOGLE_CLIENT_SECRET`.
-3. В [BotFather → Login Widget](https://core.telegram.org/bots/telegram-login#registering-your-allowed-urls) добавьте origin сайта и `https://example.com/auth/callback/telegram` в Allowed URLs. Скопируйте Client ID и Client Secret в `TELEGRAM_CLIENT_ID` и `TELEGRAM_CLIENT_SECRET`. Токен бота для этого не используется.
-4. Замените example.com на свой домен. Поместите значения в `.env.local` или серверное окружение, перезапустите приложение и откройте `/ru/login`. Можно включить один способ входа. Без пары ключей соответствующая кнопка недоступна.
+3. В [BotFather → Login Widget](https://core.telegram.org/bots/telegram-login#registering-your-allowed-urls) добавьте origin сайта и `https://example.com/auth/callback/telegram` в Allowed URLs. Скопируйте Client ID и Client Secret в `TELEGRAM_CLIENT_ID` и `TELEGRAM_CLIENT_SECRET`. Для обычного OAuth токен бота не используется.
+4. Если сайт открывают как Telegram Mini App, кнопка «Продолжить с Telegram» не уходит на другую вкладку. Браузер отправляет уже подписанный `initData` на `POST /auth/telegram/webapp`, сервер проверяет подпись и открывает ту же сессию, что и OAuth. С `TELEGRAM_CLIENT_ID` хватает поля `signature` (Bot API 8.0+). Если миниапп открывает другой бот, задайте его токен в `TELEGRAM_BOT_TOKEN`, чтобы сервер проверил `hash`.
+5. Замените example.com на свой домен. Поместите значения в `.env.local` или серверное окружение, перезапустите приложение и откройте `/ru/login`. Можно включить один способ входа. Без пары ключей соответствующая кнопка недоступна.
 
 ### Ошибка Google `redirect_uri_mismatch`
 
@@ -219,3 +220,13 @@ chore: обновить зависимости
 ```
 
 Перед коммитом lint-staged прогоняет ESLint и Prettier по изменённым файлам.
+
+### Личные аккаунты Telegram
+
+В разделе «Профиль → Социальные сети» можно подключить несколько аккаунтов по QR-коду или по номеру телефона в международном формате и коду подтверждения. Способ доставки кода выбирает Telegram. Для сканирования QR-кода нужен Telegram на втором устройстве. При включённой двухэтапной проверке сайт запросит облачный пароль. Он передаётся серверу для входа и в базе не сохраняется.
+
+Укажите в окружении сервера `TELEGRAM_API_ID` и `TELEGRAM_API_HASH` из [Telegram Apps](https://my.telegram.org/apps). Один раз создайте `TELEGRAM_SESSION_KEY` командой `openssl rand -base64 32`. Храните ключ отдельно от базы и сохраняйте между перезапусками. При его потере потребуется подключить аккаунты заново.
+
+Запускайте один постоянно работающий процесс Node.js с постоянным томом для SQLite и исходящим доступом к Telegram. Используйте HTTPS. Сессии MTProto зашифрованы AES-256-GCM. Они продолжают работать после выхода с сайта. Сервер восстанавливает подключения при запуске и раз в минуту проверяет соединения. События `telegramEvents` с именем `update` содержат `owner`, `telegramId` и `update`. Переписка не сохраняется, доставка событий за время простоя не гарантируется.
+
+При отключении сервер удаляет локальную сессию только после подтверждения выхода или недействительности сессии со стороны Telegram. Если связь прервалась, повторите отключение или завершите сессию в Telegram в разделе «Настройки → Устройства».

@@ -1,10 +1,10 @@
 import { Check, KeyRound, Laptop, RefreshCw, Smartphone } from 'lucide-react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useAccount } from '@/auth/account-cache';
-import { requestAccount, type AccountError } from '@/auth/client';
+import { requestAccount } from '@/auth/client';
 import { CodeField } from '@/auth/CodeField';
 import {
   accountPrompts,
@@ -18,6 +18,7 @@ import {
 } from '@/auth/model';
 import { ProviderIcon } from '@/auth/ProviderIcon';
 import { useSession } from '@/auth/SessionProvider';
+import { Toast, useToast } from '@/shared/ui/Toast';
 
 import styles from './account.module.css';
 
@@ -88,9 +89,10 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
   const { providers: available, logout, refresh, offline } = useSession();
   const { account, syncing, failed, refresh: reload, save } = useAccount();
   const [prompt, setPrompt] = useState<Prompt>();
-  const [error, setError] = useState<AccountError>();
-  const [notice, setNotice] = useState<'success' | 'ended' | 'saved'>();
   const [busy, setBusy] = useState(false);
+  const [showLoadError, setShowLoadError] = useState(true);
+  const hideLoadError = useCallback(() => setShowLoadError(false), []);
+  const { show: notify, clear: dismiss, node: toastNode } = useToast();
 
   useEffect(() => {
     if (sessions) return;
@@ -98,21 +100,20 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
     if (!hash) return;
     history.replaceState(history.state, '', location.pathname);
     void Promise.resolve().then(() => {
-      if (hash === '#linked') setNotice('success');
-      if (hash === '#failed' || hash === '#conflict') setError(hash === '#failed' ? 'failed' : 'conflict');
+      if (hash === '#linked') notify('good', t('success'));
+      if (hash === '#failed') notify('bad', t('failed'));
+      if (hash === '#conflict') notify('bad', t('conflict'));
     });
-  }, [sessions]);
+  }, [notify, sessions, t]);
 
   function show(next?: Prompt) {
-    setError(undefined);
-    setNotice(undefined);
+    dismiss();
     setPrompt(next);
   }
 
   async function submit(command: object, code?: FormDataEntryValue | null) {
     setBusy(true);
-    setError(undefined);
-    setNotice(undefined);
+    dismiss();
     const result = await requestAccount('/auth/account', { id, command, code: code ?? '' });
     if (result.url) {
       location.assign(result.url);
@@ -120,7 +121,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
     }
     setBusy(false);
     if (result.error) {
-      setError(result.error);
+      notify('bad', t(result.error));
       if (result.error === 'unauthorized') refresh();
       return;
     }
@@ -133,8 +134,8 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
     else if (result.codes) setPrompt({ action: 'codes', codes: result.codes });
     else {
       setPrompt(undefined);
-      if (sessions) setNotice('ended');
-      else if ('point' in command) setNotice('saved');
+      if (sessions) notify('good', t('ended'));
+      else if ('point' in command) notify('good', t('saved'));
     }
   }
 
@@ -144,29 +145,38 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
     else void submit({ action: 'prompts', point, enabled });
   }
 
-  const alert = error && <p role="alert">{t(error)}</p>;
   if (!account)
     return failed && !syncing ? (
-      <div className={styles.card}>
-        {alert ?? <p role="alert">{t('failed')}</p>}
-        <button className={styles.button} onClick={reload}>
-          {auth('retry')}
-        </button>
-      </div>
+      <>
+        {toastNode}
+        {showLoadError && (
+          <Toast tone="bad" onClose={hideLoadError}>
+            {t('failed')}
+          </Toast>
+        )}
+        <div className={styles.card}>
+          <button
+            className={styles.button}
+            onClick={() => {
+              setShowLoadError(true);
+              reload();
+            }}
+          >
+            {auth('retry')}
+          </button>
+        </div>
+      </>
     ) : (
-      <p role="status">{loading('label')}</p>
+      <>
+        {toastNode}
+        <p role="status">{loading('label')}</p>
+      </>
     );
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' });
   const factor = account.protected;
   return (
     <>
-      {!prompt && alert}
-      {notice && (
-        <span role="status" className={styles.good}>
-          <Check size={16} />
-          {t(notice)}
-        </span>
-      )}
+      {toastNode}
       {sessions ? (
         <section className={styles.card}>
           <div className={styles.row}>
@@ -371,7 +381,6 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                 </>
               )}
               {needsCode(account, prompt) && <CodeField recovery={prompt.action === 'disable'} />}
-              {alert}
               <div className={styles.actions}>
                 <button type="button" className={styles.button} disabled={busy} onClick={() => show()}>
                   {t('cancel')}

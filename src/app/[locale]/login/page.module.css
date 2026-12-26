@@ -31,10 +31,6 @@
   margin-bottom: 12px;
 }
 
-.card [role='alert'] {
-  color: var(--color-danger);
-}
-
 .card div:empty {
   display: none;
 }
@@ -64,12 +60,13 @@
   padding: 8px;
 }
 
-.button:hover:not([aria-disabled='true']),
+.button:hover:not([aria-disabled='true']):not(:disabled),
 .text:hover {
   background: var(--color-surface);
 }
 
-.button[aria-disabled='true'] {
+.button[aria-disabled='true'],
+.button:disabled {
   opacity: 0.6;
   cursor: default;
 }

@@ -1,0 +1,55 @@
+/* popover puts the notice in the top layer, above dialogs, without shifting the page. */
+.toast {
+  --success: light-dark(#087457, #63d7ab);
+  position: fixed;
+  inset: auto auto max(16px, env(safe-area-inset-bottom)) 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 32px));
+  margin: 0;
+  padding: 10px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-background);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 16%);
+  color: var(--success);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    opacity 180ms ease,
+    translate 180ms ease;
+}
+
+div.toast[data-tone='bad'] {
+  color: var(--color-danger);
+}
+
+.toast svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+@starting-style {
+  .toast:popover-open {
+    opacity: 0;
+    translate: -50% 8px;
+  }
+}
+
+.toast[data-closing='true'] {
+  opacity: 0;
+  translate: -50% 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
+}

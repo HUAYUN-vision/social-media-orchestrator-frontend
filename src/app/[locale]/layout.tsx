@@ -8,6 +8,7 @@ import { Suspense } from 'react';
 
 import { sessionBootstrap, showInitialAccount } from '@/auth/session-bootstrap';
 import { SessionProvider } from '@/auth/SessionProvider';
+import { telegramInitBootstrap } from '@/auth/telegram-webapp';
 import { routing } from '@/i18n/routing';
 import { resolveSiteOrigin } from '@/shared/config/site-origin';
 import { socialMetadata } from '@/shared/config/social-metadata';
@@ -69,6 +70,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
       </AppleLaunchHead>
       <body>
         <ThemeSync />
+        <script dangerouslySetInnerHTML={{ __html: telegramInitBootstrap }} />
         <script dangerouslySetInnerHTML={{ __html: sessionBootstrap }} />
         <Suspense fallback={null}>
           <SocialPreviewMarker />

@@ -10,6 +10,8 @@ type Result = {
   user?: User;
   signedOut?: boolean;
   url?: string;
+  ok?: boolean;
+  verify?: boolean;
   setup?: { qr: string; secret: string };
   codes?: string[];
 };

@@ -51,6 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.location.hash = '';
+  delete window.Telegram;
   document.cookie = profileCookie + '=; Max-Age=0; Path=/';
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -65,7 +66,79 @@ describe('LoginPage', () => {
       'href',
       '/auth/google/start?locale=ru',
     );
+    expect(screen.getByRole('link', { name: 'Продолжить с Telegram' })).toHaveAttribute(
+      'href',
+      '/auth/telegram/start?locale=ru',
+    );
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('в миниаппе Telegram входит по initData и не открывает OAuth', async () => {
+    const initData = 'user=%7B%22id%22%3A1%7D&auth_date=1&hash=abc';
+    const ready = vi.fn();
+    window.Telegram = { WebApp: { initData, ready } };
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        Response.json(url === '/auth/telegram/webapp' ? { ok: true } : { user: null, providers: saved.providers }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить с Telegram' }));
+
+    await waitFor(() => expect(openProfile).toHaveBeenCalledWith('ru'));
+    expect(ready).toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Продолжить с Telegram' })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/auth/telegram/webapp',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ initData }),
+      }),
+    );
+  });
+
+  it('после initData просит код, если сервер включил второй фактор', async () => {
+    window.Telegram = { WebApp: { initData: 'user=%7B%22id%22%3A1%7D&hash=abc' } };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          Response.json(
+            url === '/auth/telegram/webapp' ? { verify: true } : { user: null, providers: saved.providers },
+          ),
+        ),
+      ),
+    );
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить с Telegram' }));
+
+    expect(await screen.findByRole('heading', { name: 'Подтвердите вход' })).toBeInTheDocument();
+    expect(openProfile).not.toHaveBeenCalled();
+  });
+
+  it('берёт initData из хеша миниаппа, а при отказе сервера остаётся на входе', async () => {
+    const initData = 'user=%7B%22id%22%3A1%7D&auth_date=1&hash=abc';
+    window.location.hash = '#tgWebAppData=' + encodeURIComponent(initData);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          url === '/auth/telegram/webapp'
+            ? Response.json({ error: 'failed' }, { status: 400 })
+            : Response.json({ user: null, providers: saved.providers }),
+        ),
+      ),
+    );
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить с Telegram' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Войти не удалось');
+    expect(openProfile).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Продолжить с Telegram' })).toBeNull();
   });
 
   it('не показывает вход вошедшему пользователю', async () => {
