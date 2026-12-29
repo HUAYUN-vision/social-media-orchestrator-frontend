@@ -1,6 +1,6 @@
 {
   "name": "social-media-orchestrator-frontend",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "social media orchestrator frontend",
   "private": true,
   "scripts": {
