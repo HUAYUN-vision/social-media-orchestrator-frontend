@@ -1,0 +1,52 @@
+.editor,
+.editor fieldset,
+.item,
+.peers {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.editor label {
+  display: block;
+  font-size: 0.94rem;
+}
+.editor select,
+.editor input:not([type='checkbox']),
+.editor textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--color-background);
+}
+.editor textarea {
+  min-height: 86px;
+}
+.editor input[type='checkbox'] {
+  margin-right: 8px;
+}
+.editor fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.editor legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.editor summary {
+  cursor: pointer;
+}
+.peers {
+  max-height: 200px;
+  overflow: auto;
+  margin-top: 8px;
+}
+.item {
+  border-top: 1px solid var(--color-border);
+  padding-top: 16px;
+}

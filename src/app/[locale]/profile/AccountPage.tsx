@@ -7,6 +7,7 @@ import { useSession } from '@/auth/SessionProvider';
 import { PageLink } from '@/i18n/PageLink';
 
 import styles from './account.module.css';
+import { Automations } from './Automations';
 import { ProfileForm } from './ProfileForm';
 import { Security } from './Security';
 import { Social } from './Social';
@@ -33,6 +34,8 @@ export function AccountPage({ section }: { section: Section }) {
         {offline && <p role="status">{t('offline')}</p>}
         {section === 'profile' ? (
           <ProfileForm key={user.id} user={user} />
+        ) : section === 'automations' ? (
+          <Automations key={user.id} owner={user.id} />
         ) : section === 'social' ? (
           <Social key={user.id} id={user.id} />
         ) : (

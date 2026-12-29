@@ -108,14 +108,13 @@ describe('LoginPage', () => {
     expect(openTelegramOAuth).not.toHaveBeenCalled();
   });
 
-  it('в миниаппе без initData не открывает OAuth', async () => {
+  it('в миниаппе без initData запускает вход Telegram одним нажатием', async () => {
     sessionStorage.setItem('smo_telegram_webapp', '1');
 
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Продолжить с Telegram' }));
 
-    expect(openTelegramOAuth).not.toHaveBeenCalled();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Войти не удалось');
+    expect(openTelegramOAuth).toHaveBeenCalledWith('/auth/telegram/start?locale=ru');
   });
 
   it('после initData просит код, если сервер включил второй фактор', async () => {
@@ -138,7 +137,7 @@ describe('LoginPage', () => {
     expect(openProfile).not.toHaveBeenCalled();
   });
 
-  it('берёт initData из хеша миниаппа, а при отказе сервера остаётся на входе', async () => {
+  it('при недействительных данных запуска переходит к проверенному входу через OAuth', async () => {
     const initData = 'user=%7B%22id%22%3A1%7D&auth_date=1&hash=abc';
     window.location.hash = '#tgWebAppData=' + encodeURIComponent(initData);
     vi.stubGlobal(
@@ -146,7 +145,7 @@ describe('LoginPage', () => {
       vi.fn((url: string) =>
         Promise.resolve(
           url === '/auth/telegram/webapp'
-            ? Response.json({ error: 'failed' }, { status: 400 })
+            ? Response.json({ error: 'invalid' }, { status: 400 })
             : Response.json({ user: null, providers: saved.providers }),
         ),
       ),
@@ -155,7 +154,7 @@ describe('LoginPage', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Продолжить с Telegram' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Войти не удалось');
+    await waitFor(() => expect(openTelegramOAuth).toHaveBeenCalledWith('/auth/telegram/start?locale=ru'));
     expect(openProfile).not.toHaveBeenCalled();
     expect(screen.queryByRole('link', { name: 'Продолжить с Telegram' })).toBeNull();
   });

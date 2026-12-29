@@ -63,6 +63,8 @@ export const telegramInitBootstrap = `(() => {
     if (launch) sessionStorage.setItem('${webAppFlag}', '1');
     if (value.length > 0 && value.length <= ${maxInitDataLength} && (value.indexOf('hash=') >= 0 || value.indexOf('signature=') >= 0)) {
       sessionStorage.setItem('${storageKey}', value);
+    } else if (/(^|&)tgWebApp(?:Platform|Version|Data)=/.test(query)) {
+      sessionStorage.removeItem('${storageKey}');
     }
   } catch (e) {}
 })();`;

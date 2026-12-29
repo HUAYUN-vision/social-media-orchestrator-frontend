@@ -5,6 +5,8 @@ import QRCode from 'qrcode';
 import { Api, TelegramClient, Logger } from 'teleproto';
 import { StringSession } from 'teleproto/sessions';
 
+import { attachAutomations } from '@/automation/runtime';
+
 import { db } from './database';
 
 type Login = {
@@ -83,6 +85,7 @@ function listen(owner: string, telegramId: string, client: TelegramClient, fresh
   client.addEventHandler((update) => {
     if (state.clients.get(id) === client) telegramEvents.emit('update', { owner, telegramId, update });
   });
+  attachAutomations(owner, telegramId, client, () => state.clients.get(id) === client);
   if (old && old !== client) void close(old, fresh);
 }
 
@@ -131,7 +134,11 @@ export function status(owner: string, session: string) {
   const accounts = table()
     .prepare('SELECT telegram_id AS telegramId,name FROM telegram_accounts WHERE user_id=?')
     .all(owner)
-    .map((row) => ({ ...row, online: !!state.clients.get(owner + ':' + row.telegramId)?.connected }));
+    .map((row) => ({
+      telegramId: String(row.telegramId),
+      name: String(row.name),
+      online: !!state.clients.get(owner + ':' + row.telegramId)?.connected,
+    }));
   return {
     id: owner,
     configured: !!config(),
@@ -300,4 +307,9 @@ export async function remove(owner: string, telegramId: string): Promise<boolean
     if (client && client !== existing) await close(client);
     removing.delete(id);
   }
+}
+
+export function connectedAccount(owner: string, account: string) {
+  const client = state.clients.get(owner + ':' + account);
+  return client?.connected ? client : undefined;
 }

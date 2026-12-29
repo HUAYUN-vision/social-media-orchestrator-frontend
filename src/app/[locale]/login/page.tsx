@@ -9,15 +9,14 @@ import { providers } from '@/auth/model';
 import { ProviderIcon } from '@/auth/ProviderIcon';
 import { openProfile, RequireGuest } from '@/auth/RequireGuest';
 import { useSession } from '@/auth/SessionProvider';
-import {
-  inTelegramMiniApp,
-  openTelegramOAuth,
-  readTelegramInitData,
-  subscribeTelegramInitData,
-} from '@/auth/telegram-webapp';
+import { openTelegramOAuth, readTelegramInitData, subscribeTelegramInitData } from '@/auth/telegram-webapp';
 import { useToast } from '@/shared/ui/Toast';
 
 import styles from './page.module.css';
+
+function openVerification() {
+  window.location.hash = '#verify';
+}
 
 function onHashChange(listener: () => void) {
   window.addEventListener('hashchange', listener);
@@ -43,7 +42,6 @@ function LoginForm() {
   );
   // В миниаппе initData уже подписан Telegram. Кнопка отправляет его сюда и не открывает OAuth.
   const initData = useSyncExternalStore(subscribeTelegramInitData, readTelegramInitData, () => '');
-  const miniApp = useSyncExternalStore(subscribeTelegramInitData, inTelegramMiniApp, () => false);
   const [busy, setBusy] = useState(false);
   const [webAppFailed, setWebAppFailed] = useState(false);
   const { show: notify, node: toastNode } = useToast();
@@ -56,15 +54,19 @@ function LoginForm() {
   }, [initData]);
   if (hash === '#verify') return <VerifyLogin />;
   const locked = offline || signingOut || busy;
-  const directTelegram = Boolean(initData) || miniApp;
+  const telegramOAuthUrl = '/auth/telegram/start?locale=' + locale;
   const loginWithTelegram = async (data: string) => {
     if (!data || locked) return;
     setBusy(true);
     setWebAppFailed(false);
     const result = await requestAccount('/auth/telegram/webapp', { initData: data });
     if (result.verify) {
-      location.hash = '#verify';
+      openVerification();
       setBusy(false);
+      return;
+    }
+    if (result.error === 'invalid' && enabled?.includes('telegram')) {
+      openTelegramOAuth(telegramOAuthUrl);
       return;
     }
     if (result.error || result.ok !== true) {
@@ -87,20 +89,15 @@ function LoginForm() {
                 key={provider}
                 type="button"
                 className={styles.button}
-                aria-disabled={locked || (!directTelegram && !oauthReady)}
-                disabled={locked || (!directTelegram && !oauthReady)}
+                aria-disabled={locked || (!initData && !oauthReady)}
+                disabled={locked || (!initData && !oauthReady)}
                 onClick={() => {
                   const data = readTelegramInitData();
                   if (data) {
                     void loginWithTelegram(data);
                     return;
                   }
-                  // Ссылки на OAuth в миниаппе открывают страницу входа Telegram. Данных запуска уже нет.
-                  if (inTelegramMiniApp()) {
-                    setWebAppFailed(true);
-                    return;
-                  }
-                  if (oauthReady) openTelegramOAuth('/auth/telegram/start?locale=' + locale);
+                  if (oauthReady) openTelegramOAuth(telegramOAuthUrl);
                 }}
               >
                 <ProviderIcon provider={provider} />

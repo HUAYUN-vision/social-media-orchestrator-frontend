@@ -112,6 +112,6 @@ describe('POST /auth/telegram/webapp', () => {
     expect((await POST(request(signed({ id: 7, first_name: 'No' }), 'https://evil.test'))).status).toBe(401);
     const rejected = await POST(request('user=%7B%22id%22%3A1%7D&auth_date=1&hash=' + 'ab'.repeat(32)));
     expect(rejected.status).toBe(400);
-    expect(await rejected.json()).toEqual({ error: 'failed' });
+    expect(await rejected.json()).toEqual({ error: 'invalid' });
   });
 });

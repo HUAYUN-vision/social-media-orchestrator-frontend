@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
   const initData = body?.initData;
   if (typeof initData !== 'string') return failure('failed');
   const user = telegramWebAppUser(initData);
-  if (!user) return failure('failed');
+  if (!user) return failure('invalid');
   const session = signIn('telegram', user.subject, user.name, deviceName(request));
   if ('challenge' in session) {
     const response = json({ verify: true });

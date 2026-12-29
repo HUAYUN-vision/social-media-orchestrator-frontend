@@ -34,6 +34,14 @@ describe('readTelegramInitData', () => {
     expect(readTelegramInitData()).toBe('');
   });
 
+  it('сбрасывает данные предыдущего пользователя при новом запуске с клавиатуры', () => {
+    sessionStorage.setItem('smo_telegram_init', initData);
+    window.location.hash = '#tgWebAppPlatform=ios&tgWebAppVersion=9.0';
+    new Function(telegramInitBootstrap)();
+    expect(readTelegramInitData()).toBe('');
+    expect(inTelegramMiniApp()).toBe(true);
+  });
+
   it('запоминает миниапп и initData с signature до смены адреса', () => {
     const signed = 'user=%7B%22id%22%3A1%7D&auth_date=1&signature=abc';
     window.location.hash = '#tgWebAppData=' + encodeURIComponent(signed) + '&tgWebAppPlatform=ios';
