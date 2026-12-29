@@ -6,6 +6,113 @@ import { asks, checkCode, hasFactor, promptsFor } from './factors';
 
 export { sessionSeconds };
 
+function userId(provider: Provider, subject: string) {
+  const row = db().prepare('SELECT user_id FROM identities WHERE provider = ? AND subject = ?').get(provider, subject);
+  return typeof row?.user_id === 'string' ? row.user_id : null;
+}
+
+function total(sql: string, ...args: Array<string | number>) {
+  const row = db()
+    .prepare(sql)
+    .get(...args);
+  return Number(row?.total ?? 0);
+}
+
+function hasTable(name: string) {
+  return !!db().prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+}
+
+function weight(id: string) {
+  let score = 0;
+  if (db().prepare('SELECT 1 FROM factors WHERE user_id = ? AND pending_session IS NULL').get(id)) score += 4;
+  if (db().prepare('SELECT 1 FROM photos WHERE user_id = ?').get(id)) score += 2;
+  const named = db().prepare('SELECT display_name FROM users WHERE id = ?').get(id);
+  if (typeof named?.display_name === 'string' && named.display_name.length > 0) score += 2;
+  score += total('SELECT count(*) AS total FROM identities WHERE user_id = ? AND provider != ?', id, 'telegram') * 3;
+  if (hasTable('telegram_accounts')) {
+    score += total('SELECT count(*) AS total FROM telegram_accounts WHERE user_id = ?', id) * 2;
+  }
+  score += Math.min(
+    total('SELECT count(*) AS total FROM sessions WHERE user_id = ? AND expires > ?', id, Date.now()),
+    3,
+  );
+  return score;
+}
+
+function adopt(from: string, to: string) {
+  if (!db().prepare('SELECT 1 FROM photos WHERE user_id = ?').get(to)) {
+    db().prepare('UPDATE photos SET user_id = ? WHERE user_id = ?').run(to, from);
+  }
+  const fromName = db().prepare('SELECT display_name FROM users WHERE id = ?').get(from);
+  const toName = db().prepare('SELECT display_name FROM users WHERE id = ?').get(to);
+  if (typeof fromName?.display_name === 'string' && typeof toName?.display_name !== 'string') {
+    db().prepare('UPDATE users SET display_name = ? WHERE id = ?').run(fromName.display_name, to);
+  }
+  if (!db().prepare('SELECT 1 FROM factors WHERE user_id = ?').get(to)) {
+    db().prepare('UPDATE recovery SET user_id = ? WHERE user_id = ?').run(to, from);
+    db().prepare('UPDATE challenges SET user_id = ? WHERE user_id = ?').run(to, from);
+    db().prepare('UPDATE factors SET user_id = ? WHERE user_id = ?').run(to, from);
+  }
+  const linked = db()
+    .prepare('SELECT provider, subject FROM identities WHERE user_id = ? AND provider != ?')
+    .all(from, 'telegram');
+  for (const row of linked) {
+    if (typeof row.provider !== 'string' || typeof row.subject !== 'string') continue;
+    if (db().prepare('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?').get(to, row.provider)) continue;
+    db()
+      .prepare('UPDATE identities SET user_id = ? WHERE provider = ? AND subject = ?')
+      .run(to, row.provider, row.subject);
+  }
+  if (hasTable('telegram_accounts')) {
+    const accounts = db()
+      .prepare('SELECT telegram_id, name, secret FROM telegram_accounts WHERE user_id = ?')
+      .all(from);
+    for (const account of accounts) {
+      db()
+        .prepare(
+          'INSERT INTO telegram_accounts(user_id, telegram_id, name, secret) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+        )
+        .run(to, account.telegram_id, account.name, account.secret);
+    }
+  }
+  db().prepare('UPDATE sessions SET user_id = ? WHERE user_id = ?').run(to, from);
+}
+
+function discard(id: string) {
+  db().prepare('DELETE FROM challenges WHERE user_id = ?').run(id);
+  db().prepare('DELETE FROM recovery WHERE user_id = ?').run(id);
+  db().prepare('DELETE FROM factors WHERE user_id = ?').run(id);
+  db().prepare('DELETE FROM photos WHERE user_id = ?').run(id);
+  if (hasTable('telegram_accounts')) db().prepare('DELETE FROM telegram_accounts WHERE user_id = ?').run(id);
+  db().prepare('DELETE FROM links WHERE session_id IN (SELECT id FROM sessions WHERE user_id = ?)').run(id);
+  db().prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  db().prepare('DELETE FROM identities WHERE user_id = ?').run(id);
+  db().prepare('DELETE FROM users WHERE id = ?').run(id);
+}
+
+function retarget(id: string, subject: string) {
+  db().prepare('UPDATE identities SET subject = ? WHERE provider = ? AND user_id = ?').run(subject, 'telegram', id);
+  db().prepare("UPDATE users SET subject = ? WHERE id = ? AND provider = 'telegram'").run(subject, id);
+}
+
+// sub в Telegram OIDC свой у каждого бота и не совпадает с id миниаппа.
+// Если по sub уже есть профиль, переносим его на публичный id. Два профиля склеиваем.
+function alignTelegram(subject: string, alias: string) {
+  const canonical = userId('telegram', subject);
+  const previous = userId('telegram', alias);
+  if (!previous) return;
+  if (!canonical) {
+    retarget(previous, subject);
+    return;
+  }
+  if (canonical === previous) return;
+  const keep = weight(canonical) >= weight(previous) ? canonical : previous;
+  const drop = keep === canonical ? previous : canonical;
+  adopt(drop, keep);
+  discard(drop);
+  retarget(keep, subject);
+}
+
 function issueSession(id: string, provider: Provider, device: string | null) {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
@@ -16,8 +123,15 @@ function issueSession(id: string, provider: Provider, device: string | null) {
   return { id, token };
 }
 
-export function signIn(provider: Provider, subject: string, name: string, device: string | null = null) {
+export function signIn(
+  provider: Provider,
+  subject: string,
+  name: string,
+  device: string | null = null,
+  alias?: string,
+) {
   return transaction(() => {
+    if (provider === 'telegram' && alias && alias !== subject) alignTelegram(subject, alias);
     const identity = db()
       .prepare('SELECT user_id FROM identities WHERE provider = ? AND subject = ?')
       .get(provider, subject);

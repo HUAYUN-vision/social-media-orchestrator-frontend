@@ -88,7 +88,7 @@ function userFromField(raw: string): TelegramWebAppUser | null {
   return { subject: String(user.id), name };
 }
 
-// id в initData — тот же числовой id, что sub в Telegram OIDC. Сессия ищется по паре telegram + id.
+// id в initData — публичный id пользователя. В OIDC тот же номер лежит в claim id, а sub другой.
 export function telegramWebAppUser(initData: string, now = Date.now()): TelegramWebAppUser | null {
   if (initData.length === 0 || initData.length > 8192) return null;
   const params = new URLSearchParams(initData);

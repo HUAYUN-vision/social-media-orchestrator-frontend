@@ -151,5 +151,20 @@ export async function finishLogin(
   const name = [claims.name, claims.preferred_username, claims.given_name].find(
     (value): value is string => typeof value === 'string' && !!value.trim(),
   );
-  return { subject: claims.sub, name: name?.trim().slice(0, 100) || (provider === 'google' ? 'Google' : 'Telegram') };
+  // У Telegram sub — отдельный идентификатор на бота. Публичный id, тот же что в миниаппе, приходит в claim id.
+  const telegramId = provider === 'telegram' ? publicTelegramId(claims.id) : undefined;
+  return {
+    subject: telegramId && telegramId !== claims.sub ? telegramId : claims.sub,
+    ...(telegramId && telegramId !== claims.sub && { alias: claims.sub }),
+    name: name?.trim().slice(0, 100) || (provider === 'google' ? 'Google' : 'Telegram'),
+  };
+}
+
+function publicTelegramId(value: unknown) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return String(value);
+  if (typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value)) {
+    const parsed = Number(value);
+    if (Number.isSafeInteger(parsed) && String(parsed) === value) return value;
+  }
+  return undefined;
 }

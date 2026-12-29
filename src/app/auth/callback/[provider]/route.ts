@@ -70,12 +70,12 @@ export async function GET(request: NextRequest, context: RouteContext<'/auth/cal
     locale = flow.locale;
     if (flow.link) destination = '/profile/security';
     if (flow.provider !== provider || (provider === 'google' && !flow.nonce)) return redirect('#failed');
-    const { subject, name } = await finishLogin(origin, provider, request.nextUrl.search, flow);
+    const { subject, name, alias } = await finishLogin(origin, provider, request.nextUrl.search, flow);
     if (flow.link) {
       const { token, id } = sessionCredentials(request, origin);
       return redirect('#' + finishLink(token, id, flow.state, provider, subject));
     }
-    const session = signIn(provider, subject, name, deviceName(request));
+    const session = signIn(provider, subject, name, deviceName(request), alias);
     if ('challenge' in session) {
       const response = redirect('#verify');
       response.cookies.set(cookieName(origin, 'challenge'), session.challenge, cookieOptions(origin, 300));

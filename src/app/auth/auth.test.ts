@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { profileCookie, providers, signedOut } from '@/auth/model';
 import { currentUser, sessionSeconds, signIn } from '@/auth/server/accounts';
+import { db } from '@/auth/server/database';
 import { beginLogin, finishLogin } from '@/auth/server/oidc';
 
 import { GET as start } from './[provider]/start/route';
@@ -141,6 +142,58 @@ describe('OpenID Connect', () => {
     expect(logout(crossSite).status).toBe(403);
     expect(logout(request('/auth/session', jar, 'POST')).status).toBe(204);
     expect(currentUser(cookie.value)).toBeNull();
+  });
+
+  it.each([987654321, '987654321'])('входит в аккаунт миниаппа по публичному id %s, а не по sub', async (id) => {
+    const mini = signIn('telegram', '987654321', 'Mini');
+    if (!('token' in mini)) throw new Error('Expected session');
+    const context = { params: Promise.resolve({ provider: 'telegram' }) };
+    const init = await start(request('/auth/telegram/start?locale=en'), context);
+    const auth = new URL(init.headers.get('location')!);
+    const flow = init.cookies.get('__Host-smo_flow')!;
+    const now = Math.floor(Date.now() / 1000);
+    const claims = {
+      iss: auth.origin,
+      aud: '123',
+      sub: '1234123412341234123',
+      id,
+      name: 'Mini',
+      iat: now,
+      exp: now + 60,
+    };
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/token')) {
+        return Response.json({ id_token: jwt(claims), access_token: 'test', token_type: 'Bearer' });
+      }
+      return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'test', alg: 'RS256' }] });
+    });
+    const result = await callback(
+      request('/auth/callback/telegram?code=code&state=' + auth.searchParams.get('state'), { [flow.name]: flow.value }),
+      context,
+    );
+    expect(result.headers.get('location')).toBe(origin + '/en/profile');
+    expect(result.cookies.get(profileCookie)?.value).toBe(mini.id);
+  });
+
+  it('переносит старый вход PWA на публичный id и склеивает уже созданные профили', () => {
+    const pwaOnly = signIn('telegram', '1234123412341234125', 'PWA');
+    if (!('token' in pwaOnly)) throw new Error('Expected session');
+    expect(signIn('telegram', '987654323', 'Mini', null, '1234123412341234125').id).toBe(pwaOnly.id);
+    expect(signIn('telegram', '987654323', 'Mini').id).toBe(pwaOnly.id);
+
+    const mini = signIn('telegram', '987654322', 'Mini');
+    const pwa = signIn('telegram', '1234123412341234124', 'PWA');
+    if (!('token' in mini) || !('token' in pwa)) throw new Error('Expected session');
+    db().prepare('UPDATE users SET display_name = ? WHERE id = ?').run('Публичное', pwa.id);
+    const joined = signIn('telegram', '987654322', 'Mini', null, '1234123412341234124');
+    expect(joined.id).toBe(pwa.id);
+    expect(currentUser(mini.token)?.id).toBe(pwa.id);
+    expect(currentUser(mini.token)?.name).toBe('Публичное');
+    expect(signIn('telegram', '987654322', 'Again').id).toBe(pwa.id);
+    expect(db().prepare('SELECT id FROM users WHERE id = ?').get(mini.id)).toBeUndefined();
+    const google = signIn('google', '1234123412341234999', 'Google');
+    const separate = signIn('telegram', '987654324', 'Other', null, '1234123412341234999');
+    expect(separate.id).not.toBe(google.id);
   });
 
   it('переиспользует аккаунт только внутри провайдера и ограничивает срок сессии', () => {
