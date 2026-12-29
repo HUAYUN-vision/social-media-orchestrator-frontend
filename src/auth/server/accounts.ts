@@ -68,11 +68,15 @@ function adopt(from: string, to: string) {
       .prepare('SELECT telegram_id, name, secret FROM telegram_accounts WHERE user_id = ?')
       .all(from);
     for (const account of accounts) {
+      const telegramId = account.telegram_id;
+      const name = account.name;
+      const secret = account.secret;
+      if (typeof telegramId !== 'string' || typeof name !== 'string' || !(secret instanceof Uint8Array)) continue;
       db()
         .prepare(
           'INSERT INTO telegram_accounts(user_id, telegram_id, name, secret) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
         )
-        .run(to, account.telegram_id, account.name, account.secret);
+        .run(to, telegramId, name, secret);
     }
   }
   db().prepare('UPDATE sessions SET user_id = ? WHERE user_id = ?').run(to, from);
