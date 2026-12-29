@@ -29,13 +29,22 @@ async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
   if (!res.ok) throw Error();
   return res.json();
 }
+function controlProps(field: string, invalid: boolean) {
+  return {
+    'data-field': field,
+    'aria-invalid': invalid || undefined,
+    'aria-describedby': invalid ? 'issue-' + field : undefined,
+  };
+}
 function DialogPicker({
+  field,
   label,
   items,
   selected,
   multiple = false,
   onChange,
 }: {
+  field?: ReturnType<typeof controlProps>;
   label: string;
   items: Dialog[];
   selected: string[];
@@ -66,7 +75,7 @@ function DialogPicker({
         if (e.key === 'Escape') close();
       }}
     >
-      <summary>
+      <summary {...field}>
         {label}{' '}
         {multiple ? (
           '(' + selected.length + ')'
@@ -116,11 +125,22 @@ function DialogPicker({
   );
 }
 type BotStatus = { status: 'ready' | 'unavailable' | 'unconfigured' | 'unknown'; username?: string };
-function RecipientStatus({ account, recipient }: { account: string; recipient: string }) {
+function RecipientStatus({
+  account,
+  recipient,
+  field,
+  initial,
+}: {
+  account: string;
+  recipient: string;
+  field: string;
+  initial?: BotStatus;
+}) {
   const ru = useLocale() === 'ru';
-  const [result, setResult] = useState<BotStatus>();
+  const [result, setResult] = useState<BotStatus | undefined>(initial);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (initial && attempt === 0) return;
     const controller = new AbortController();
     fetch(endpoint, {
       method: 'POST',
@@ -139,7 +159,7 @@ function RecipientStatus({ account, recipient }: { account: string; recipient: s
         if (!controller.signal.aborted) setResult({ status: 'unknown' });
       });
     return () => controller.abort();
-  }, [account, recipient, attempt]);
+  }, [account, recipient, attempt, initial]);
   const messages = {
     ready: ru ? 'Бот может отправлять уведомления получателю.' : 'The bot can notify this recipient.',
     unavailable: ru
@@ -150,7 +170,7 @@ function RecipientStatus({ account, recipient }: { account: string; recipient: s
   };
   return (
     <div>
-      <p role="status">
+      <p id={'status-' + field} data-recipient-field={field} data-status={result?.status || 'pending'} role="status">
         {result ? messages[result.status] : ru ? 'Проверяем доступность бота…' : 'Checking bot availability…'}
       </p>
       {result?.username && (
@@ -187,6 +207,37 @@ export function Automations({ owner }: { owner: string }) {
     [sample, setSample] = useState(''),
     [sampleId, setSampleId] = useState('');
   const [preview, setPreview] = useState(false);
+  const editor = useRef<HTMLFormElement>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [remote, setRemote] = useState<{ field: string; result?: BotStatus }>();
+  const parsed = rule && ruleSchema.safeParse(rule);
+  const invalidFields =
+    parsed && !parsed.success
+      ? parsed.error.issues.map((issue) => issue.path.slice(0, issue.path[0] === 'actions' ? 3 : 1).join('.'))
+      : [];
+  const issues = new Set(submitted ? invalidFields : []);
+  if (remote && !remote.result) issues.add(remote.field);
+  function field(key: string) {
+    return controlProps(key, issues.has(key));
+  }
+  function hint(key: string, ruText: string, en: string) {
+    return (
+      issues.has(key) && (
+        <span className={form.issue} id={'issue-' + key}>
+          {t(ruText, en)}
+        </span>
+      )
+    );
+  }
+  function focusField(key: string) {
+    requestAnimationFrame(() =>
+      editor.current?.querySelector<HTMLElement>('[data-field="' + CSS.escape(key) + '"]')?.focus(),
+    );
+  }
+  function resetValidation() {
+    setSubmitted(false);
+    setRemote(undefined);
+  }
   const account = rule?.account;
   useEffect(() => {
     const c = new AbortController();
@@ -208,6 +259,7 @@ export function Automations({ owner }: { owner: string }) {
     return () => c.abort();
   }, [account, reload]);
   function patch(values: Partial<Rule>) {
+    setRemote(undefined);
     setRule((r) => r && { ...r, ...values });
   }
   const reply = t('Ответить', 'Reply'),
@@ -226,6 +278,7 @@ export function Automations({ owner }: { owner: string }) {
     schedule: t('По расписанию', 'Schedule'),
   };
   function create() {
+    resetValidation();
     setId(undefined);
     setError(false);
     setSampleId('');
@@ -247,7 +300,7 @@ export function Automations({ owner }: { owner: string }) {
       actions: [{ kind: 'reply', target: '', text: '' }],
     });
   }
-  async function mutate(command: object) {
+  async function mutate(command: { op: 'save' | 'delete' | 'pause'; id?: string; rule?: Rule }) {
     setBusy(true);
     setError(false);
     try {
@@ -256,6 +309,20 @@ export function Automations({ owner }: { owner: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...command, owner }),
       });
+      if (res.status === 422 && command.rule) {
+        const problem = await res.json();
+        if (typeof problem.field === 'string') {
+          setRule(command.rule);
+          setId(command.id);
+          setSubmitted(true);
+          setRemote({
+            field: problem.field,
+            result: problem.status ? { status: problem.status, username: problem.username } : undefined,
+          });
+          focusField(problem.field);
+          return;
+        }
+      }
       if (!res.ok) throw Error();
       setRule(undefined);
       setReload((x) => x + 1);
@@ -336,6 +403,7 @@ export function Automations({ owner }: { owner: string }) {
                 <button
                   className={styles.button}
                   onClick={() => {
+                    resetValidation();
                     setId(r.id);
                     setRule(r);
                     setDialogs([]);
@@ -347,7 +415,11 @@ export function Automations({ owner }: { owner: string }) {
                 <button
                   disabled={busy}
                   className={styles.button}
-                  onClick={() => mutate({ op: 'save', id: r.id, rule: { ...r, enabled: !r.enabled } })}
+                  onClick={() =>
+                    mutate(
+                      r.enabled ? { op: 'pause', id: r.id } : { op: 'save', id: r.id, rule: { ...r, enabled: true } },
+                    )
+                  }
                 >
                   {r.enabled ? t('Приостановить', 'Pause') : t('Включить', 'Enable')}
                 </button>
@@ -383,19 +455,42 @@ export function Automations({ owner }: { owner: string }) {
       )}
       {rule && data && (
         <form
+          ref={editor}
+          noValidate
+          inert={busy}
+          aria-busy={busy}
           className={form.editor}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ruleSchema.safeParse(rule).success) void mutate({ op: 'save', id, rule });
+            setSubmitted(true);
+            const invalid = new Set(invalidFields);
+            for (const status of e.currentTarget.querySelectorAll<HTMLElement>('[data-recipient-field]')) {
+              if (status.dataset.status !== 'ready') invalid.add(status.dataset.recipientField!);
+            }
+            for (const control of e.currentTarget.querySelectorAll<HTMLElement>('[data-field]')) {
+              if (invalid.has(control.dataset.field!)) {
+                focusField(control.dataset.field!);
+                return;
+              }
+            }
+            if (parsed?.success && !busy) void mutate({ op: 'save', id, rule: parsed.data });
           }}
         >
           <label>
             {t('Название сценария', 'Rule name')}
-            <input required maxLength={100} value={rule.name} onChange={(e) => patch({ name: e.target.value })} />
+            <input
+              {...field('name')}
+              required
+              maxLength={100}
+              value={rule.name}
+              onChange={(e) => patch({ name: e.target.value })}
+            />
+            {hint('name', 'Введите название сценария (до 100 символов).', 'Enter a rule name (up to 100 characters).')}
           </label>
           <label>
             {t('Аккаунт Telegram', 'Telegram account')}
             <select
+              {...field('account')}
               value={rule.account}
               onChange={(e) => {
                 setDialogs([]);
@@ -414,6 +509,7 @@ export function Automations({ owner }: { owner: string }) {
                 </option>
               ))}
             </select>
+            {hint('account', 'Выберите подключённый аккаунт Telegram.', 'Select a connected Telegram account.')}
           </label>
           <label>
             {t('Когда запускать', 'Trigger')}
@@ -423,6 +519,10 @@ export function Automations({ owner }: { owner: string }) {
                 const trigger = e.target.value as Rule['trigger'];
                 patch({
                   trigger,
+                  time: ruleSchema.shape.time.safeParse(rule.time).success ? rule.time : '09:00',
+                  zone: ruleSchema.shape.zone.safeParse(rule.zone).success
+                    ? rule.zone
+                    : Intl.DateTimeFormat().resolvedOptions().timeZone,
                   scope: 'all',
                   include: [],
                   exclude: [],
@@ -443,11 +543,28 @@ export function Automations({ owner }: { owner: string }) {
             <>
               <label>
                 {t('Время', 'Time')}
-                <input required type="time" value={rule.time} onChange={(e) => patch({ time: e.target.value })} />
+                <input
+                  {...field('time')}
+                  required
+                  type="time"
+                  value={rule.time}
+                  onChange={(e) => patch({ time: e.target.value })}
+                />
+                {hint('time', 'Укажите время запуска.', 'Enter the scheduled time.')}
               </label>
               <label>
                 {t('Часовой пояс', 'Time zone')}
-                <input required value={rule.zone} onChange={(e) => patch({ zone: e.target.value })} />
+                <input
+                  {...field('zone')}
+                  required
+                  value={rule.zone}
+                  onChange={(e) => patch({ zone: e.target.value })}
+                />
+                {hint(
+                  'zone',
+                  'Укажите часовой пояс, например Asia/Shanghai.',
+                  'Enter a time zone such as Asia/Shanghai.',
+                )}
               </label>
               <label>
                 <input
@@ -475,26 +592,35 @@ export function Automations({ owner }: { owner: string }) {
               {(['include', 'exclude'] as const)
                 .filter((k) => k === 'exclude' || rule.scope === 'selected')
                 .map((k) => (
-                  <DialogPicker
-                    key={k}
-                    label={
-                      k === 'include'
-                        ? t('Выбрать переписки', 'Select conversations')
-                        : t('Исключить переписки', 'Exclude conversations')
-                    }
-                    multiple
-                    items={kindsForRule}
-                    selected={rule[k]}
-                    onChange={(ids) => patch({ [k]: ids })}
-                  />
+                  <div key={k}>
+                    <DialogPicker
+                      field={field(k)}
+                      label={
+                        k === 'include'
+                          ? t('Выбрать переписки', 'Select conversations')
+                          : t('Исключить переписки', 'Exclude conversations')
+                      }
+                      multiple
+                      items={kindsForRule}
+                      selected={rule[k]}
+                      onChange={(ids) => patch({ [k]: ids })}
+                    />
+                    {hint(
+                      k,
+                      rule[k].length ? 'Выберите не более 1000 переписок.' : 'Выберите хотя бы одну переписку.',
+                      rule[k].length ? 'Select at most 1000 conversations.' : 'Select at least one conversation.',
+                    )}
+                  </div>
                 ))}
               <label>
                 {t('Ключевые фразы через запятую', 'Keywords separated by commas')}
                 <input
+                  {...field('keywords')}
                   value={rule.keywords}
                   placeholder={t('Пусто — любое сообщение', 'Leave empty to match any message')}
                   onChange={(e) => patch({ keywords: e.target.value })}
                 />
+                {hint('keywords', 'Сократите ключевые фразы до 2000 символов.', 'Limit keywords to 2000 characters.')}
               </label>
               <label>
                 <input type="checkbox" checked={rule.whole} onChange={(e) => patch({ whole: e.target.checked })} />
@@ -511,6 +637,7 @@ export function Automations({ owner }: { owner: string }) {
                   {t('Действие', 'Action')} {i + 1}
                 </legend>
                 <select
+                  {...field(`actions.${i}.kind`)}
                   aria-label={t('Тип действия', 'Action type')}
                   value={a.kind}
                   onChange={(e) => change({ kind: e.target.value as typeof a.kind, target: '', recipient: undefined })}
@@ -523,17 +650,24 @@ export function Automations({ owner }: { owner: string }) {
                       </option>
                     ))}
                 </select>
+                {hint(`actions.${i}.kind`, 'Выберите действие для расписания.', 'Choose a scheduled action.')}
                 {a.kind === 'send' && (
                   <DialogPicker
+                    field={field(`actions.${i}.target`)}
                     label={t('Куда отправить', 'Destination')}
                     items={dialogs}
                     selected={[a.target]}
                     onChange={([target]) => change({ target })}
                   />
                 )}
+                {hint(`actions.${i}.target`, 'Выберите переписку для отправки.', 'Select a destination conversation.')}
                 {a.kind === 'notify' && (
                   <>
                     <DialogPicker
+                      field={{
+                        ...field(`actions.${i}.recipient`),
+                        'aria-describedby': `status-actions.${i}.recipient`,
+                      }}
                       label={t('Кого оповестить', 'Recipient')}
                       items={[
                         dialogs.find((d) => d.id === rule.account) ?? {
@@ -547,7 +681,15 @@ export function Automations({ owner }: { owner: string }) {
                       onChange={([recipient]) => change({ recipient })}
                     />
                     <RecipientStatus
-                      key={rule.account + ':' + a.recipient}
+                      field={`actions.${i}.recipient`}
+                      initial={remote?.field === `actions.${i}.recipient` ? remote.result : undefined}
+                      key={
+                        rule.account +
+                        ':' +
+                        a.recipient +
+                        ':' +
+                        (remote?.field === `actions.${i}.recipient` ? remote.result?.status : '')
+                      }
                       account={rule.account}
                       recipient={a.recipient || rule.account}
                     />
@@ -556,11 +698,17 @@ export function Automations({ owner }: { owner: string }) {
                 <label>
                   {t('Текст сообщения', 'Message text')}
                   <textarea
+                    {...field(`actions.${i}.text`)}
                     required
                     maxLength={4096}
                     value={a.text}
                     onChange={(e) => change({ text: e.target.value })}
                   />
+                  {hint(
+                    `actions.${i}.text`,
+                    'Введите текст сообщения (до 4096 символов).',
+                    'Enter a message (up to 4096 characters).',
+                  )}
                 </label>
                 <div className={styles.actions}>
                   {Object.keys(values).map((k) => (
@@ -619,8 +767,8 @@ export function Automations({ owner }: { owner: string }) {
             )}
           </details>
           <div className={styles.actions}>
-            <button className={styles.primary} disabled={busy || !ruleSchema.safeParse(rule).success}>
-              {t('Сохранить', 'Save')}
+            <button className={styles.primary} disabled={busy}>
+              {busy ? t('Сохраняем…', 'Saving…') : t('Сохранить', 'Save')}
             </button>
             <button type="button" className={styles.button} onClick={() => setRule(undefined)}>
               {t('Отмена', 'Cancel')}

@@ -71,3 +71,18 @@
 .peers button[aria-pressed='true'] {
   font-weight: 650;
 }
+.issue {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-danger, #bb3944);
+}
+.editor [aria-invalid='true'],
+.editor:has(:focus) summary:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.editor [data-status='unavailable'],
+.editor [data-status='unconfigured'],
+.editor [data-status='unknown'] {
+  color: var(--color-danger, #bb3944);
+}

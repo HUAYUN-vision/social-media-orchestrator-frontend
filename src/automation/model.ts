@@ -40,14 +40,16 @@ export const ruleSchema = z
       .min(1)
       .max(10),
   })
-  .refine(
-    (r) =>
-      (r.trigger === 'schedule' || r.scope !== 'selected' || r.include.length > 0) &&
-      r.actions.every(
-        (a) =>
-          (a.kind !== 'reply' || r.trigger !== 'schedule') && (a.kind !== 'send' || peer.safeParse(a.target).success),
-      ),
-  );
+  .superRefine((rule, ctx) => {
+    if (rule.trigger !== 'schedule' && rule.scope === 'selected' && !rule.include.length)
+      ctx.addIssue({ code: 'custom', path: ['include'], message: 'Select a conversation' });
+    rule.actions.forEach((action, index) => {
+      if (action.kind === 'send' && !peer.safeParse(action.target).success)
+        ctx.addIssue({ code: 'custom', path: ['actions', index, 'target'], message: 'Select a destination' });
+      if (action.kind === 'reply' && rule.trigger === 'schedule')
+        ctx.addIssue({ code: 'custom', path: ['actions', index, 'kind'], message: 'Choose a scheduled action' });
+    });
+  });
 export type Rule = z.infer<typeof ruleSchema>;
 export type Dialog = { id: string; name: string; photo?: string; bot?: boolean; kind: 'private' | 'group' | 'post' };
 export function matches(r: Rule, kind: Dialog['kind'], id: string, text: string) {

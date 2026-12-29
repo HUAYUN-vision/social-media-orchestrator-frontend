@@ -90,13 +90,17 @@ const command = z.discriminatedUnion('op', [
     account: z.string().regex(/^\d+$/),
     recipient: z.string().regex(/^\d+$/),
   }),
+  z.object({ op: z.literal('pause'), owner: z.string(), id: z.uuid() }),
   z.object({ op: z.literal('delete'), owner: z.string(), id: z.uuid() }),
 ]);
 export async function POST(req: NextRequest) {
   const auth = authenticated(req);
   if (!auth) return failure('unauthorized');
   const parsed = command.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return failure('invalid');
+  if (!parsed.success) {
+    const issue = parsed.error.issues.find((i) => i.path[0] === 'rule');
+    return issue ? json({ field: issue.path.slice(1).join('.') }, 422) : failure('invalid');
+  }
   const cmd = parsed.data;
   if (cmd.op === 'recipientStatus') {
     const { account, recipient } = cmd;
@@ -106,19 +110,31 @@ export async function POST(req: NextRequest) {
   }
   if (cmd.owner !== auth.id) return failure('invalid');
   const conn = store();
+  if (cmd.op === 'pause') {
+    conn
+      .prepare("UPDATE automations SET body=json_set(body,'$.enabled',json('false')) WHERE id=? AND owner=?")
+      .run(cmd.id, auth.id);
+    return json({ ok: true });
+  }
   if (cmd.op === 'delete') {
     conn.prepare('DELETE FROM automations WHERE id=? AND owner=?').run(cmd.id, auth.id);
     return json({ ok: true });
   }
-  if (!status(auth.id, auth.session).accounts.some((a) => a.telegramId === cmd.rule.account)) return failure('invalid');
-  const recipients = new Set(
-    cmd.rule.actions.flatMap((a) =>
-      a.kind === 'notify' && a.recipient && a.recipient !== cmd.rule.account ? [a.recipient] : [],
-    ),
-  );
-  if (cmd.rule.enabled && recipients.size) {
+  if (!status(auth.id, auth.session).accounts.some((a) => a.telegramId === cmd.rule.account))
+    return json({ field: 'account' }, 422);
+  const verified = new Set<string>();
+  for (const [index, action] of cmd.rule.actions.entries()) {
+    if (action.kind !== 'notify') continue;
+    const recipient = action.recipient || cmd.rule.account;
+    if (verified.has(recipient)) continue;
+    const field = `actions.${index}.recipient`;
     const client = connectedAccount(auth.id, cmd.rule.account);
-    if (!client || !(await validRecipients(client, cmd.rule.account, recipients))) return failure('invalid');
+    if (!client) return json({ field: 'account' }, 422);
+    const allowed = await validRecipients(client, cmd.rule.account, new Set([recipient])).catch(() => false);
+    if (!allowed) return json({ field, status: 'unknown' }, 422);
+    const result = await recipientStatus(recipient);
+    if (result.status !== 'ready') return json({ field, ...result }, 422);
+    verified.add(recipient);
   }
   const body = JSON.stringify(cmd.rule);
   if (cmd.id) {
