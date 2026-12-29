@@ -32,6 +32,7 @@ export const ruleSchema = z
       .array(
         z.object({
           kind: z.enum(['reply', 'notify', 'send']),
+          recipient: peer.refine((v) => /^[1-9]\d*$/.test(v)).optional(),
           target: z.string().max(40),
           text: z.string().trim().min(1).max(4096),
         }),
@@ -48,7 +49,7 @@ export const ruleSchema = z
       ),
   );
 export type Rule = z.infer<typeof ruleSchema>;
-export type Dialog = { id: string; name: string; kind: 'private' | 'group' | 'post' };
+export type Dialog = { id: string; name: string; photo?: string; bot?: boolean; kind: 'private' | 'group' | 'post' };
 export function matches(r: Rule, kind: Dialog['kind'], id: string, text: string) {
   if (r.trigger === 'schedule' || (r.trigger === 'post') !== (kind === 'post') || r.exclude.includes(id)) return false;
   if (r.scope === 'selected' && !r.include.includes(id)) return false;

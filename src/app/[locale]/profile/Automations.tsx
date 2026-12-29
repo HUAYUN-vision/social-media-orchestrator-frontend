@@ -1,6 +1,6 @@
 'use client';
 import { useLocale } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   localTime,
@@ -12,6 +12,7 @@ import {
   type Rule,
 } from '@/automation/model';
 import { PageLink } from '@/i18n/PageLink';
+import { Avatar } from '@/shared/ui/Avatar/Avatar';
 
 import styles from './account.module.css';
 import form from './automations.module.css';
@@ -27,6 +28,151 @@ async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, { cache: 'no-store', signal });
   if (!res.ok) throw Error();
   return res.json();
+}
+function DialogPicker({
+  label,
+  items,
+  selected,
+  multiple = false,
+  onChange,
+}: {
+  label: string;
+  items: Dialog[];
+  selected: string[];
+  multiple?: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const ru = useLocale() === 'ru';
+  const details = useRef<HTMLDetailsElement>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const chosen = items.find((d) => d.id === selected[0]);
+  const filtered = items.filter((d) => d.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  function close() {
+    if (details.current) {
+      details.current.open = false;
+      details.current.querySelector('summary')?.focus();
+    }
+  }
+  return (
+    <details
+      className={form.picker}
+      ref={details}
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+        setQuery('');
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') close();
+      }}
+    >
+      <summary>
+        {label}{' '}
+        {multiple ? (
+          '(' + selected.length + ')'
+        ) : chosen ? (
+          <>
+            <Avatar name={chosen.name} photo={chosen.photo} size={26} /> {chosen.name}
+          </>
+        ) : (
+          selected[0]
+        )}
+      </summary>
+      {open && (
+        <div>
+          <input
+            type="search"
+            aria-label={ru ? 'Поиск по названию' : 'Search by name'}
+            placeholder={ru ? 'Поиск по названию' : 'Search by name'}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className={form.peers}>
+            {filtered.map((d) => (
+              <button
+                type="button"
+                key={d.id}
+                aria-pressed={selected.includes(d.id)}
+                onClick={() => {
+                  onChange(
+                    multiple
+                      ? selected.includes(d.id)
+                        ? selected.filter((v) => v !== d.id)
+                        : [...selected, d.id]
+                      : [d.id],
+                  );
+                  if (!multiple) close();
+                }}
+              >
+                <Avatar name={d.name} photo={d.photo} size={32} loading="lazy" /> {d.name}{' '}
+                {selected.includes(d.id) && '✓'}
+              </button>
+            ))}
+            {!filtered.length && <span>{ru ? 'Ничего не найдено' : 'No matches'}</span>}
+          </div>
+        </div>
+      )}
+    </details>
+  );
+}
+type BotStatus = { status: 'ready' | 'unavailable' | 'unconfigured' | 'unknown'; username?: string };
+function RecipientStatus({ account, recipient }: { account: string; recipient: string }) {
+  const ru = useLocale() === 'ru';
+  const [result, setResult] = useState<BotStatus>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'recipientStatus', account, recipient }),
+      signal: controller.signal,
+    })
+      .then(async (r) => {
+        if (!r.ok) throw Error();
+        return (await r.json()) as BotStatus;
+      })
+      .then((r) => {
+        if (!controller.signal.aborted) setResult(r);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ status: 'unknown' });
+      });
+    return () => controller.abort();
+  }, [account, recipient, attempt]);
+  const messages = {
+    ready: ru ? 'Бот может отправлять уведомления получателю.' : 'The bot can notify this recipient.',
+    unavailable: ru
+      ? 'Получателю нужно открыть бота, разблокировать его при необходимости и нажать «Старт».'
+      : 'The recipient needs to open the bot, unblock it if needed and press Start.',
+    unconfigured: ru ? 'Бот уведомлений не настроен.' : 'The notification bot is not configured.',
+    unknown: ru ? 'Не удалось проверить доступность бота.' : 'Could not check bot availability.',
+  };
+  return (
+    <div>
+      <p role="status">
+        {result ? messages[result.status] : ru ? 'Проверяем доступность бота…' : 'Checking bot availability…'}
+      </p>
+      {result?.username && (
+        <p>
+          <a href={'https://t.me/' + result.username} target="_blank" rel="noreferrer">
+            @{result.username}
+          </a>
+        </p>
+      )}
+      {result && (
+        <button
+          type="button"
+          onClick={() => {
+            setResult(undefined);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {ru ? 'Проверить ещё раз' : 'Check again'}
+        </button>
+      )}
+    </div>
+  );
 }
 export function Automations({ owner }: { owner: string }) {
   const ru = useLocale() === 'ru';
@@ -79,7 +225,7 @@ export function Automations({ owner }: { owner: string }) {
     post: t('Пост в канале', 'Channel post'),
     schedule: t('По расписанию', 'Schedule'),
   };
-  function create(kind: 'reply' | 'notify' | 'send') {
+  function create() {
     setId(undefined);
     setError(false);
     setSampleId('');
@@ -89,7 +235,7 @@ export function Automations({ owner }: { owner: string }) {
       name: '',
       account: data?.accounts[0]?.telegramId || '',
       enabled: true,
-      trigger: kind === 'send' ? 'schedule' : 'message',
+      trigger: 'message',
       scope: 'all',
       include: [],
       exclude: [],
@@ -98,13 +244,7 @@ export function Automations({ owner }: { owner: string }) {
       time: '09:00',
       zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       weekdays: false,
-      actions: [
-        {
-          kind,
-          target: '',
-          text: kind === 'notify' ? '[chat.title] · [sender.name]\n[message.text]\n[message.link]' : '',
-        },
-      ],
+      actions: [{ kind: 'reply', target: '', text: '' }],
     });
   }
   async function mutate(command: object) {
@@ -125,12 +265,6 @@ export function Automations({ owner }: { owner: string }) {
       setBusy(false);
     }
   }
-  const options = (items: Dialog[]) =>
-    items.map((d) => (
-      <option key={d.id} value={d.id}>
-        {d.name}
-      </option>
-    ));
   const kindsForRule = dialogs.filter((d) =>
     rule?.trigger === 'post'
       ? d.kind === 'post'
@@ -179,20 +313,9 @@ export function Automations({ owner }: { owner: string }) {
         <>
           <div className={styles.actions}>
             {data.accounts.length ? (
-              <>
-                <button className={styles.primary} onClick={() => create('reply')}>
-                  {t('Создать сценарий', 'Create rule')}
-                </button>
-                {(['reply', 'notify', 'send'] as const).map((k) => (
-                  <button className={styles.button} key={k} onClick={() => create(k)}>
-                    {k === 'send'
-                      ? t('Пост по расписанию', 'Scheduled post')
-                      : k === 'reply'
-                        ? t('Ответ по ключевым словам', 'Keyword reply')
-                        : kinds[k]}
-                  </button>
-                ))}
-              </>
+              <button className={styles.primary} onClick={create}>
+                {t('Создать сценарий', 'Create rule')}
+              </button>
             ) : (
               <PageLink href="/profile/social">{t('Подключить Telegram', 'Connect Telegram')}</PageLink>
             )}
@@ -276,11 +399,12 @@ export function Automations({ owner }: { owner: string }) {
               value={rule.account}
               onChange={(e) => {
                 setDialogs([]);
+                setSampleId('');
                 patch({
                   account: e.target.value,
                   include: [],
                   exclude: [],
-                  actions: rule.actions.map((a) => ({ ...a, target: '' })),
+                  actions: rule.actions.map((a) => ({ ...a, target: '', recipient: undefined })),
                 });
               }}
             >
@@ -351,28 +475,18 @@ export function Automations({ owner }: { owner: string }) {
               {(['include', 'exclude'] as const)
                 .filter((k) => k === 'exclude' || rule.scope === 'selected')
                 .map((k) => (
-                  <details key={k} open={k === 'include' || undefined}>
-                    <summary>
-                      {k === 'include'
+                  <DialogPicker
+                    key={k}
+                    label={
+                      k === 'include'
                         ? t('Выбрать переписки', 'Select conversations')
-                        : t('Исключить переписки', 'Exclude conversations')}{' '}
-                      ({rule[k].length})
-                    </summary>
-                    <div className={form.peers}>
-                      {kindsForRule.map((d) => (
-                        <label key={d.id}>
-                          <input
-                            type="checkbox"
-                            checked={rule[k].includes(d.id)}
-                            onChange={(e) =>
-                              patch({ [k]: e.target.checked ? [...rule[k], d.id] : rule[k].filter((v) => v !== d.id) })
-                            }
-                          />
-                          {d.name}
-                        </label>
-                      ))}
-                    </div>
-                  </details>
+                        : t('Исключить переписки', 'Exclude conversations')
+                    }
+                    multiple
+                    items={kindsForRule}
+                    selected={rule[k]}
+                    onChange={(ids) => patch({ [k]: ids })}
+                  />
                 ))}
               <label>
                 {t('Ключевые фразы через запятую', 'Keywords separated by commas')}
@@ -399,7 +513,7 @@ export function Automations({ owner }: { owner: string }) {
                 <select
                   aria-label={t('Тип действия', 'Action type')}
                   value={a.kind}
-                  onChange={(e) => change({ kind: e.target.value as typeof a.kind })}
+                  onChange={(e) => change({ kind: e.target.value as typeof a.kind, target: '', recipient: undefined })}
                 >
                   {Object.entries(kinds)
                     .filter(([k]) => rule.trigger !== 'schedule' || k !== 'reply')
@@ -410,21 +524,34 @@ export function Automations({ owner }: { owner: string }) {
                     ))}
                 </select>
                 {a.kind === 'send' && (
-                  <label>
-                    {t('Куда отправить', 'Destination')}
-                    <select required value={a.target} onChange={(e) => change({ target: e.target.value })}>
-                      <option value="">{t('Выберите переписку', 'Choose conversation')}</option>
-                      {options(dialogs)}
-                    </select>
-                  </label>
+                  <DialogPicker
+                    label={t('Куда отправить', 'Destination')}
+                    items={dialogs}
+                    selected={[a.target]}
+                    onChange={([target]) => change({ target })}
+                  />
                 )}
                 {a.kind === 'notify' && (
-                  <p>
-                    {t(
-                      'Бот отправит уведомление владельцу выбранного Telegram-аккаунта. Сначала откройте бота и нажмите Start.',
-                      'The bot will notify the selected Telegram account. Open the bot and press Start first.',
-                    )}
-                  </p>
+                  <>
+                    <DialogPicker
+                      label={t('Кого оповестить', 'Recipient')}
+                      items={[
+                        dialogs.find((d) => d.id === rule.account) ?? {
+                          id: rule.account,
+                          name: data.accounts.find((x) => x.telegramId === rule.account)?.name || rule.account,
+                          kind: 'private',
+                        },
+                        ...dialogs.filter((d) => d.kind === 'private' && !d.bot && d.id !== rule.account),
+                      ]}
+                      selected={[a.recipient || rule.account]}
+                      onChange={([recipient]) => change({ recipient })}
+                    />
+                    <RecipientStatus
+                      key={rule.account + ':' + a.recipient}
+                      account={rule.account}
+                      recipient={a.recipient || rule.account}
+                    />
+                  </>
                 )}
                 <label>
                   {t('Текст сообщения', 'Message text')}
@@ -468,13 +595,13 @@ export function Automations({ owner }: { owner: string }) {
             )}
             {rule.trigger !== 'schedule' && (
               <>
-                <label>
-                  {t('Пример переписки', 'Sample conversation')}
-                  <select value={sampleId} onChange={(e) => setSampleId(e.target.value)}>
-                    <option value="">—</option>
-                    {options(dialogs)}
-                  </select>
-                </label>
+                <DialogPicker
+                  label={t('Пример переписки', 'Sample conversation')}
+                  items={dialogs}
+                  selected={[sampleId]}
+                  onChange={([target]) => setSampleId(target || '')}
+                />
+
                 <label>
                   {t('Пример сообщения', 'Sample message')}
                   <input value={sample} onChange={(e) => setSample(e.target.value)} />

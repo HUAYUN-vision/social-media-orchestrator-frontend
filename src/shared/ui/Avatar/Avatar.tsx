@@ -3,7 +3,17 @@ import { useState } from 'react';
 
 import styles from './Avatar.module.css';
 
-export function Avatar({ name, photo, size = 40 }: { name: string; photo?: string; size?: number }) {
+export function Avatar({
+  name,
+  photo,
+  size = 40,
+  loading = 'eager',
+}: {
+  name: string;
+  photo?: string;
+  size?: number;
+  loading?: 'eager' | 'lazy';
+}) {
   const [failed, setFailed] = useState<string>();
   const words = name.trim().split(/\s+/);
   const initials = [words[0], words.length > 1 ? words.at(-1) : '']
@@ -19,7 +29,7 @@ export function Avatar({ name, photo, size = 40 }: { name: string; photo?: strin
           width={size}
           height={size}
           unoptimized
-          loading="eager"
+          loading={loading}
           decoding="sync"
           onError={() => setFailed(photo)}
         />

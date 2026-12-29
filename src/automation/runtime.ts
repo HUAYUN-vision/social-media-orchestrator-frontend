@@ -67,7 +67,7 @@ export function attachAutomations(owner: string, account: string, client: Telegr
           const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: account, text }),
+            body: JSON.stringify({ chat_id: action.recipient || account, text }),
             signal: AbortSignal.timeout(15000),
           });
           if (!response.ok) throw Error();

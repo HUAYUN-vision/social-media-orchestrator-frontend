@@ -50,3 +50,24 @@
   border-top: 1px solid var(--color-border);
   padding-top: 16px;
 }
+.picker {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px;
+}
+.picker summary span {
+  vertical-align: middle;
+}
+.peers button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.peers button[aria-pressed='true'] {
+  font-weight: 650;
+}

@@ -11,6 +11,9 @@ it('executes each action once on concurrent updates and schedule ticks', async (
   vi.setSystemTime(new Date('2026-01-05T09:00:00Z'));
   vi.stubEnv('AUTH_DB_PATH', ':memory:');
   try {
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'test');
+    const bot = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', bot);
     const db = store();
     db.prepare('INSERT INTO users(id,provider,subject,name) VALUES(?,?,?,?)').run('owner', 'google', 'test', 'User');
     const rule: Rule = {
@@ -26,7 +29,11 @@ it('executes each action once on concurrent updates and schedule ticks', async (
       time: '09:00',
       zone: 'UTC',
       weekdays: true,
-      actions: [{ kind: 'reply', text: '[message.text]', target: '' }],
+      actions: [
+        { kind: 'reply', text: '[message.text]', target: '' },
+        { kind: 'notify', text: 'chosen', target: '', recipient: '42' },
+        { kind: 'notify', text: 'legacy', target: '99' },
+      ],
     };
     const insert = db.prepare('INSERT INTO automations VALUES(?,?,?,?)');
     insert.run('event', 'owner', '1', JSON.stringify(rule));
@@ -61,9 +68,14 @@ it('executes each action once on concurrent updates and schedule ticks', async (
     await vi.advanceTimersByTimeAsync(20000);
     expect(reply).toHaveBeenCalledExactlyOnceWith({ message: 'Hi!', parseMode: false });
     expect(sendMessage).toHaveBeenCalledExactlyOnceWith('peer', { message: '2026-01-05', parseMode: false });
-    expect(db.prepare("SELECT count(*) AS n FROM automation_runs WHERE status='ok'").get()?.n).toBe(2);
+    expect(bot.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+      { chat_id: '42', text: 'chosen' },
+      { chat_id: '1', text: 'legacy' },
+    ]);
+    expect(db.prepare("SELECT count(*) AS n FROM automation_runs WHERE status='ok'").get()?.n).toBe(4);
   } finally {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   }
 });
