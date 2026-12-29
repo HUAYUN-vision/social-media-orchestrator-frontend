@@ -1,3 +1,4 @@
+import { inTelegramMiniApp } from '@/auth/telegram-webapp';
 import { reportError } from '@/shared/lib/report-error';
 
 const UPDATE_INTERVAL_MS = 60 * 60 * 1000;
@@ -16,7 +17,8 @@ export function registerServiceWorker(): void {
       .then(async (registrations) => {
         if (registrations.length === 0) return;
         await Promise.all(registrations.map((registration) => registration.unregister()));
-        if (navigator.serviceWorker.controller) window.location.reload();
+        // Перезагрузка в миниаппе открывает адрес без #tgWebAppData, и кнопка уходит в OAuth.
+        if (navigator.serviceWorker.controller && !inTelegramMiniApp()) window.location.reload();
       })
       .catch(() => undefined);
     return;
@@ -25,7 +27,7 @@ export function registerServiceWorker(): void {
   let reloading = false;
   if (navigator.serviceWorker.controller) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
+      if (reloading || inTelegramMiniApp()) return;
       reloading = true;
       window.location.reload();
     });

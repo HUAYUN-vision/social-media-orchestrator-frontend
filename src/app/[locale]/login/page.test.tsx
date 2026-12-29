@@ -12,10 +12,16 @@ import messages from '../../../../messages/ru.json';
 
 const replace = vi.hoisted(() => vi.fn());
 const openProfile = vi.hoisted(() => vi.fn());
+const openTelegramOAuth = vi.hoisted(() => vi.fn());
 
 vi.mock('@/auth/RequireGuest', async () => {
   const actual = await vi.importActual('@/auth/RequireGuest');
   return { ...actual, openProfile };
+});
+
+vi.mock('@/auth/telegram-webapp', async () => {
+  const actual = await vi.importActual('@/auth/telegram-webapp');
+  return { ...actual, openTelegramOAuth };
 });
 
 vi.mock('next/navigation', () => ({
@@ -43,6 +49,8 @@ function renderPage() {
 beforeEach(() => {
   replace.mockClear();
   openProfile.mockClear();
+  openTelegramOAuth.mockClear();
+  sessionStorage.clear();
   vi.stubGlobal(
     'fetch',
     vi.fn(() => Promise.resolve(Response.json({ user: null, providers: saved.providers }))),
@@ -66,10 +74,10 @@ describe('LoginPage', () => {
       'href',
       '/auth/google/start?locale=ru',
     );
-    expect(screen.getByRole('link', { name: 'Продолжить с Telegram' })).toHaveAttribute(
-      'href',
-      '/auth/telegram/start?locale=ru',
-    );
+    const telegram = screen.getByRole('button', { name: 'Продолжить с Telegram' });
+    await waitFor(() => expect(telegram).toBeEnabled());
+    fireEvent.click(telegram);
+    expect(openTelegramOAuth).toHaveBeenCalledWith('/auth/telegram/start?locale=ru');
     expect(replace).not.toHaveBeenCalled();
   });
 
@@ -97,6 +105,17 @@ describe('LoginPage', () => {
         body: JSON.stringify({ initData }),
       }),
     );
+    expect(openTelegramOAuth).not.toHaveBeenCalled();
+  });
+
+  it('в миниаппе без initData не открывает OAuth', async () => {
+    sessionStorage.setItem('smo_telegram_webapp', '1');
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить с Telegram' }));
+
+    expect(openTelegramOAuth).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Войти не удалось');
   });
 
   it('после initData просит код, если сервер включил второй фактор', async () => {

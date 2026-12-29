@@ -1,9 +1,15 @@
 // Telegram кладёт initData в объект WebApp и в хеш #tgWebAppData. Снаружи миниаппа обоих нет.
 const maxInitDataLength = 8192;
 const storageKey = 'smo_telegram_init';
+const webAppFlag = 'smo_telegram_webapp';
 
 function usable(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= maxInitDataLength && value.includes('hash=');
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= maxInitDataLength &&
+    (value.includes('hash=') || value.includes('signature='))
+  );
 }
 
 function initDataFromHash() {
@@ -29,7 +35,23 @@ export function readTelegramInitData() {
   return initDataFromHash() || storedInitData();
 }
 
-// Стартует на первой странице миниаппа. Переход «Войти» сбрасывает хеш, а initData остаётся на вкладку.
+// Хеш есть только у первой загрузки. Редирект с `/` и обновление воркера его не повторяют.
+export function inTelegramMiniApp() {
+  const hash = typeof location.hash === 'string' ? location.hash : '';
+  if (hash.includes('tgWebApp')) return true;
+  if (window.Telegram?.WebApp || window.TelegramWebviewProxy) return true;
+  try {
+    return sessionStorage.getItem(webAppFlag) === '1' || storedInitData().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function openTelegramOAuth(url: string) {
+  location.assign(url);
+}
+
+// Стартует до редиректа на язык и до перехода «Войти»: оба сбрасывают хеш, initData остаётся на вкладку.
 export const telegramInitBootstrap = `(() => {
   try {
     const fromApp = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData;
@@ -37,7 +59,9 @@ export const telegramInitBootstrap = `(() => {
     const query = raw.indexOf('?') >= 0 ? raw.slice(raw.indexOf('?') + 1) : raw;
     const fromHash = query.indexOf('=') >= 0 ? new URLSearchParams(query).get('tgWebAppData') : '';
     const value = (typeof fromApp === 'string' && fromApp) || fromHash || '';
-    if (value.length > 0 && value.length <= ${maxInitDataLength} && value.indexOf('hash=') >= 0) {
+    const launch = raw.indexOf('tgWebApp') >= 0 || (window.Telegram && window.Telegram.WebApp) || window.TelegramWebviewProxy;
+    if (launch) sessionStorage.setItem('${webAppFlag}', '1');
+    if (value.length > 0 && value.length <= ${maxInitDataLength} && (value.indexOf('hash=') >= 0 || value.indexOf('signature=') >= 0)) {
       sessionStorage.setItem('${storageKey}', value);
     }
   } catch (e) {}
@@ -56,5 +80,6 @@ export type TelegramWebApp = {
 declare global {
   interface Window {
     Telegram?: { WebApp?: TelegramWebApp };
+    TelegramWebviewProxy?: unknown;
   }
 }

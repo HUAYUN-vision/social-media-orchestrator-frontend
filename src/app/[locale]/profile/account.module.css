@@ -204,6 +204,18 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Иначе flex сжимает «Telegram» по буквам. На узкой строке вниз уходят кнопки. */
+.head {
+  flex-wrap: wrap;
+}
+.head .detail {
+  flex: 1 0 auto;
+  min-width: max-content;
+  overflow-wrap: normal;
+}
+.head h2 {
+  white-space: nowrap;
+}
 .detail p {
   margin-top: 3px;
 }

@@ -66,11 +66,11 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
   return (
     <html lang={locale} suppressHydrationWarning>
       <AppleLaunchHead title={t('title')}>
+        <script dangerouslySetInnerHTML={{ __html: telegramInitBootstrap }} />
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
       </AppleLaunchHead>
       <body>
         <ThemeSync />
-        <script dangerouslySetInnerHTML={{ __html: telegramInitBootstrap }} />
         <script dangerouslySetInnerHTML={{ __html: sessionBootstrap }} />
         <Suspense fallback={null}>
           <SocialPreviewMarker />

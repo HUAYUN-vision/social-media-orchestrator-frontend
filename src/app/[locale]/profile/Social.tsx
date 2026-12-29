@@ -77,7 +77,7 @@ export function Social({ id }: { id: string }) {
 
   return (
     <section className={styles.card}>
-      <div className={styles.row}>
+      <div className={`${styles.row} ${styles.head}`}>
         <span className={styles.icon}>
           <ProviderIcon provider="telegram" />
         </span>

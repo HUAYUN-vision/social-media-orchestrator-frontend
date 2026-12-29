@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readTelegramInitData, telegramInitBootstrap } from './telegram-webapp';
+import { inTelegramMiniApp, readTelegramInitData, telegramInitBootstrap } from './telegram-webapp';
 
 const initData = 'user=%7B%22id%22%3A1%7D&auth_date=1&hash=abc';
 
@@ -30,6 +30,18 @@ describe('readTelegramInitData', () => {
     window.location.hash = '#failed';
     new Function(telegramInitBootstrap)();
     expect(sessionStorage.getItem('smo_telegram_init')).toBeNull();
+    expect(sessionStorage.getItem('smo_telegram_webapp')).toBeNull();
     expect(readTelegramInitData()).toBe('');
+  });
+
+  it('запоминает миниапп и initData с signature до смены адреса', () => {
+    const signed = 'user=%7B%22id%22%3A1%7D&auth_date=1&signature=abc';
+    window.location.hash = '#tgWebAppData=' + encodeURIComponent(signed) + '&tgWebAppPlatform=ios';
+    new Function(telegramInitBootstrap)();
+    window.location.hash = '';
+
+    expect(sessionStorage.getItem('smo_telegram_webapp')).toBe('1');
+    expect(inTelegramMiniApp()).toBe(true);
+    expect(readTelegramInitData()).toBe(signed);
   });
 });

@@ -28,6 +28,7 @@ function installServiceWorker(controller: ServiceWorker | null) {
 }
 
 afterEach(() => {
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
@@ -67,6 +68,19 @@ describe('registerServiceWorker', () => {
     container.dispatch('controllerchange');
 
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('не перезагружает миниапп: новый адрес уже без initData', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const reload = vi.fn();
+    vi.stubGlobal('location', { reload, hash: '' });
+    sessionStorage.setItem('smo_telegram_webapp', '1');
+    const { container } = installServiceWorker({} as ServiceWorker);
+
+    registerServiceWorker();
+    container.dispatch('controllerchange');
+
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('в dev снимает закэшированную регистрацию и не регистрирует воркер заново', async () => {

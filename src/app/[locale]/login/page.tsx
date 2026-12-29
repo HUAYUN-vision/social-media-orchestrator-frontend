@@ -9,7 +9,12 @@ import { providers } from '@/auth/model';
 import { ProviderIcon } from '@/auth/ProviderIcon';
 import { openProfile, RequireGuest } from '@/auth/RequireGuest';
 import { useSession } from '@/auth/SessionProvider';
-import { readTelegramInitData, subscribeTelegramInitData } from '@/auth/telegram-webapp';
+import {
+  inTelegramMiniApp,
+  openTelegramOAuth,
+  readTelegramInitData,
+  subscribeTelegramInitData,
+} from '@/auth/telegram-webapp';
 import { useToast } from '@/shared/ui/Toast';
 
 import styles from './page.module.css';
@@ -38,6 +43,7 @@ function LoginForm() {
   );
   // В миниаппе initData уже подписан Telegram. Кнопка отправляет его сюда и не открывает OAuth.
   const initData = useSyncExternalStore(subscribeTelegramInitData, readTelegramInitData, () => '');
+  const miniApp = useSyncExternalStore(subscribeTelegramInitData, inTelegramMiniApp, () => false);
   const [busy, setBusy] = useState(false);
   const [webAppFailed, setWebAppFailed] = useState(false);
   const { show: notify, node: toastNode } = useToast();
@@ -50,11 +56,12 @@ function LoginForm() {
   }, [initData]);
   if (hash === '#verify') return <VerifyLogin />;
   const locked = offline || signingOut || busy;
-  const loginWithTelegram = async () => {
-    if (!initData || locked) return;
+  const directTelegram = Boolean(initData) || miniApp;
+  const loginWithTelegram = async (data: string) => {
+    if (!data || locked) return;
     setBusy(true);
     setWebAppFailed(false);
-    const result = await requestAccount('/auth/telegram/webapp', { initData });
+    const result = await requestAccount('/auth/telegram/webapp', { initData: data });
     if (result.verify) {
       location.hash = '#verify';
       setBusy(false);
@@ -72,35 +79,47 @@ function LoginForm() {
       <section className={styles.card}>
         <h1>{t('title')}</h1>
         <p>{t('description')}</p>
-        {providers.map((provider) =>
-          provider === 'telegram' && initData ? (
-            <button
-              key={provider}
-              type="button"
-              className={styles.button}
-              aria-disabled={locked}
-              disabled={locked}
-              onClick={loginWithTelegram}
-            >
-              <ProviderIcon provider={provider} />
-              {t(provider)}
-            </button>
-          ) : (
+        {providers.map((provider) => {
+          const oauthReady = !offline && !signingOut && enabled?.includes(provider);
+          if (provider === 'telegram') {
+            return (
+              <button
+                key={provider}
+                type="button"
+                className={styles.button}
+                aria-disabled={locked || (!directTelegram && !oauthReady)}
+                disabled={locked || (!directTelegram && !oauthReady)}
+                onClick={() => {
+                  const data = readTelegramInitData();
+                  if (data) {
+                    void loginWithTelegram(data);
+                    return;
+                  }
+                  // Ссылки на OAuth в миниаппе открывают страницу входа Telegram. Данных запуска уже нет.
+                  if (inTelegramMiniApp()) {
+                    setWebAppFailed(true);
+                    return;
+                  }
+                  if (oauthReady) openTelegramOAuth('/auth/telegram/start?locale=' + locale);
+                }}
+              >
+                <ProviderIcon provider={provider} />
+                {t(provider)}
+              </button>
+            );
+          }
+          return (
             <a
               key={provider}
               className={styles.button}
-              aria-disabled={offline || signingOut || !enabled?.includes(provider)}
-              href={
-                !offline && !signingOut && enabled?.includes(provider)
-                  ? '/auth/' + provider + '/start?locale=' + locale
-                  : undefined
-              }
+              aria-disabled={!oauthReady}
+              href={oauthReady ? '/auth/' + provider + '/start?locale=' + locale : undefined}
             >
               <ProviderIcon provider={provider} />
               {t(provider)}
             </a>
-          ),
-        )}
+          );
+        })}
         {toastNode}
         <div role="status">
           {signingOut
