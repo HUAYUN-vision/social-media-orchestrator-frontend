@@ -1,7 +1,7 @@
 import { Check, KeyRound, Laptop, RefreshCw, Smartphone } from 'lucide-react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useAccount } from '@/auth/account-cache';
 import { requestAccount } from '@/auth/client';
@@ -21,6 +21,7 @@ import { useSession } from '@/auth/SessionProvider';
 import { Toast, useToast } from '@/shared/ui/Toast';
 
 import styles from './account.module.css';
+import { Modal } from './Modal';
 
 type Prompt =
   | { action: 'enable'; qr: string; secret: string }
@@ -58,28 +59,6 @@ function commandFor(prompt: Prompt, locale: string) {
 }
 
 const providerNames = { google: 'Google', telegram: 'Telegram' };
-
-function Modal({ children, close, locked }: { children: ReactNode; close: () => void; locked: boolean }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      className={styles.dialog}
-      aria-labelledby="modal-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!locked) close();
-      }}
-    >
-      {children}
-    </dialog>
-  );
-}
 
 export function Security({ id, sessions }: { id: string; sessions: boolean }) {
   const t = useTranslations('Account');

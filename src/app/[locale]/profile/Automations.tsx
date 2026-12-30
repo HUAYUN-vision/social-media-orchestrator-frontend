@@ -18,6 +18,7 @@ import { Avatar } from '@/shared/ui/Avatar/Avatar';
 
 import styles from './account.module.css';
 import form from './automations.module.css';
+import { useProtectedRequest } from './useProtectedRequest';
 
 function MessagePreview({ template, values }: { template: string; values: Record<string, string> }) {
   const { text, entities } = formatMessage(template, values);
@@ -414,6 +415,7 @@ function RecipientStatus({
   );
 }
 export function Automations({ owner }: { owner: string }) {
+  const { protectedRequest, codeDialog } = useProtectedRequest();
   const ru = useLocale() === 'ru';
   const t = (ruText: string, en: string) => (ru ? ruText : en);
   const [data, setData] = useState<Data>(),
@@ -526,11 +528,12 @@ export function Automations({ owner }: { owner: string }) {
     setBusy(true);
     setError(false);
     try {
-      const res = await fetch(endpoint, {
+      const res = await protectedRequest(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...command, owner }),
       });
+      if (!res) return;
       if (res.status === 422 && command.rule) {
         const problem = await res.json();
         if (typeof problem.field === 'string') {
@@ -591,6 +594,7 @@ export function Automations({ owner }: { owner: string }) {
   };
   return (
     <section className={styles.card}>
+      {codeDialog}
       <h2>{t('Автоматизации', 'Automations')}</h2>
       {error && (
         <p role="alert">

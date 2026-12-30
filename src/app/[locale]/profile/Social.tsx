@@ -2,9 +2,10 @@ import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { ProviderIcon } from '@/auth/ProviderIcon';
+import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
 
 import styles from './account.module.css';
+import { useProtectedRequest } from './useProtectedRequest';
 
 type Status = {
   configured: boolean;
@@ -13,6 +14,7 @@ type Status = {
 };
 
 export function Social({ id }: { id: string }) {
+  const { protectedRequest, codeDialog } = useProtectedRequest();
   const t = useTranslations('Account');
   const [status, setStatus] = useState<Status>();
   const [phoneForm, setPhoneForm] = useState(false);
@@ -32,16 +34,14 @@ export function Social({ id }: { id: string }) {
         setLimited(false);
       }
       try {
-        const response = await fetch(
-          '/auth/social',
-          command
-            ? {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, ...command }),
-              }
-            : { cache: 'no-store' },
-        );
+        const response = command
+          ? await protectedRequest('/auth/social', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id, ...command }),
+            })
+          : await fetch('/auth/social', { cache: 'no-store' });
+        if (!response) return;
         if (response.status === 429 && command?.action === 'phone') {
           setLimited(true);
           return;
@@ -64,7 +64,7 @@ export function Social({ id }: { id: string }) {
         if (command) setBusy(false);
       }
     },
-    [id],
+    [id, protectedRequest],
   );
 
   useEffect(() => {
@@ -77,10 +77,9 @@ export function Social({ id }: { id: string }) {
 
   return (
     <section className={styles.card}>
+      {codeDialog}
       <div className={`${styles.row} ${styles.head}`}>
-        <span className={styles.icon}>
-          <ProviderIcon provider="telegram" />
-        </span>
+        <NetworkAvatar network="telegram" />
         <div className={styles.detail}>
           <h2>Telegram</h2>
         </div>

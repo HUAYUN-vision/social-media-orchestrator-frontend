@@ -1,4 +1,3 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 import QRCode from 'qrcode';
@@ -8,6 +7,7 @@ import { StringSession } from 'teleproto/sessions';
 import { attachAutomations } from '@/automation/runtime';
 
 import { db } from './database';
+import { encrypt, decrypt } from './secret-box';
 
 type Login = {
   controller: AbortController;
@@ -47,18 +47,6 @@ function table() {
  telegram_id TEXT NOT NULL,name TEXT NOT NULL,secret BLOB NOT NULL,
  PRIMARY KEY(user_id,telegram_id))`);
   return connection;
-}
-function encrypt(value: string, key: Buffer, id: string) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(Buffer.from(id));
-  return Buffer.concat([iv, cipher.update(value, 'utf8'), cipher.final(), cipher.getAuthTag()]);
-}
-function decrypt(value: Buffer, key: Buffer, id: string) {
-  const cipher = createDecipheriv('aes-256-gcm', key, value.subarray(0, 12));
-  cipher.setAAD(Buffer.from(id));
-  cipher.setAuthTag(value.subarray(-16));
-  return Buffer.concat([cipher.update(value.subarray(12, -16)), cipher.final()]).toString();
 }
 function create(session: StringSession) {
   const { apiId, apiHash } = config()!;

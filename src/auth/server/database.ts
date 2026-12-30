@@ -77,6 +77,15 @@ export function db() {
         PRAGMA user_version = 2;
       `);
     }
+    if (connection.prepare('PRAGMA user_version').get()?.user_version === 2) {
+      connection.exec(`
+        ALTER TABLE factors ADD COLUMN ask_social_accounts INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE factors ADD COLUMN ask_create_rule INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE factors ADD COLUMN ask_edit_rule INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE factors ADD COLUMN ask_delete_rule INTEGER NOT NULL DEFAULT 1;
+        PRAGMA user_version = 3;
+      `);
+    }
     connection.exec('COMMIT');
     database = connection;
     return connection;

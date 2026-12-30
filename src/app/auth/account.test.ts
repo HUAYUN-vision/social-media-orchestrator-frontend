@@ -10,9 +10,12 @@ import { profileCookie, type Account } from '@/auth/model';
 import { currentUser, finishLink, signIn } from '@/auth/server/accounts';
 
 import { GET as getAccount, POST as update } from './account/route';
+import { POST as automate } from './automations/route';
+import { POST as instagram } from './instagram/route';
 import { GET as getPhoto } from './photo/route';
 import { POST as profile } from './profile/route';
 import { GET as session } from './session/route';
+import { POST as social } from './social/route';
 import { POST as verify } from './verify/route';
 
 const origin = 'https://example.test';
@@ -74,7 +77,16 @@ async function enable(user: Session) {
   const totp = await setup(user);
   const { account, codes } = await (await act(user, { action: 'enable' }, totp.generate())).json();
   expect(account.protected).toBe(true);
-  expect(account.prompts).toEqual(['login', 'revoke', 'policy', 'methods']);
+  expect(account.prompts).toEqual([
+    'login',
+    'revoke',
+    'policy',
+    'methods',
+    'socialAccounts',
+    'createRule',
+    'editRule',
+    'deleteRule',
+  ]);
   expect(codes).toHaveLength(8);
   expect(JSON.stringify(await details(user))).not.toContain(totp.secret.base32);
   return { totp, codes };
@@ -354,4 +366,60 @@ it('отвязывает способ входа с кодом и оставля
   vi.advanceTimersByTime(30000);
   expect((await act(user, { action: 'unlink', provider: 'google' }, totp.generate())).ok).toBe(false);
   expect((await details(user)).linked).toEqual(['google']);
+});
+
+it('requires the selected action code for social connections and automation mutations', async () => {
+  const user = login();
+  const { totp } = await enable(user);
+  vi.stubEnv('INSTAGRAM_APP_ID', 'test');
+  vi.stubEnv('INSTAGRAM_APP_SECRET', 'secret');
+  vi.stubEnv('INSTAGRAM_TOKEN_KEY', Buffer.alloc(32, 1).toString('base64'));
+  for (const action of ['start', 'phone', 'remove']) {
+    const res = await social(request(user, { id: user.id, action, phone: '+12345678901', telegramId: '1' }));
+    expect(res.status).toBe(428);
+    expect(await res.json()).toMatchObject({ point: 'socialAccounts' });
+  }
+  for (const action of ['connect', 'remove']) {
+    expect((await instagram(request(user, { id: user.id, action, locale: 'ru', account: '1' }))).status).toBe(428);
+  }
+  const id = randomUUID();
+  const rule = {
+    name: 'Draft',
+    account: '1',
+    enabled: false,
+    trigger: 'message',
+    scope: 'all',
+    keywords: '',
+    whole: false,
+    include: [],
+    exclude: [],
+    time: '09:00',
+    zone: 'UTC',
+    weekdays: false,
+    actions: [{ kind: 'reply', target: '', text: 'Hi' }],
+  };
+  for (const [command, point] of [
+    [{ op: 'save', rule }, 'createRule'],
+    [{ op: 'save', id, rule }, 'editRule'],
+    [{ op: 'pause', id }, 'editRule'],
+    [{ op: 'delete', id }, 'deleteRule'],
+  ] as const) {
+    const res = await automate(request(user, { owner: user.id, ...command }));
+    expect(res.status).toBe(428);
+    expect(await res.json()).toMatchObject({ point });
+  }
+  const remove = () => request(user, { id: user.id, action: 'remove', account: '1' });
+  vi.setSystemTime(Date.now() + 30000);
+  const approved = remove();
+  approved.headers.set('x-authenticator-code', totp.generate());
+  expect((await instagram(approved)).ok).toBe(true);
+  const reused = remove();
+  reused.headers.set('x-authenticator-code', totp.generate());
+  expect(await (await instagram(reused)).json()).toMatchObject({ error: 'invalid' });
+  vi.setSystemTime(Date.now() + 30000);
+  expect((await act(user, { action: 'prompts', point: 'socialAccounts', enabled: false }, totp.generate())).ok).toBe(
+    true,
+  );
+  expect((await instagram(remove())).ok).toBe(true);
+  expect((await automate(request(user, { owner: user.id, op: 'delete', id }))).status).toBe(428);
 });

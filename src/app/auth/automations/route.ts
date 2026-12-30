@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 import { Api, type TelegramClient } from 'teleproto';
 import { z } from 'zod';
 
+import { requireActionCode } from '@/auth/server/action-code';
 import { authenticated, failure, json } from '@/auth/server/http';
 import { connectedAccount, status } from '@/auth/server/social';
 import { inspectHistory } from '@/automation/history';
@@ -144,6 +145,9 @@ export async function POST(req: NextRequest) {
       return json({ error: 'history_unavailable' }, 502);
     }
   }
+  const point = cmd.op === 'delete' ? 'deleteRule' : cmd.op === 'save' && !cmd.id ? 'createRule' : 'editRule';
+  const denied = requireActionCode(req, auth.id, point);
+  if (denied) return denied;
   const conn = store();
   if (cmd.op === 'pause') {
     conn

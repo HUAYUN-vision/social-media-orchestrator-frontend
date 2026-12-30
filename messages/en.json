@@ -113,7 +113,15 @@
       "policy": "Changing these choices",
       "policyHint": "When the list of actions that require a code changes.",
       "methods": "Adding or removing a sign-in method",
-      "methodsHint": "When Google or Telegram is linked or unlinked."
+      "methodsHint": "When Google or Telegram is linked or unlinked.",
+      "socialAccounts": "Connect or remove social accounts",
+      "socialAccountsHint": "When connecting or removing a Telegram or Instagram account.",
+      "createRule": "Create an automation",
+      "createRuleHint": "When first saving a rule, including a draft.",
+      "editRule": "Change an automation",
+      "editRuleHint": "When editing, enabling or pausing a rule.",
+      "deleteRule": "Delete an automation",
+      "deleteRuleHint": "Before deleting a saved rule."
     },
     "enabled": "Enabled",
     "disabled": "Off",
@@ -150,5 +158,21 @@
     "endHint": "You’ll need to sign in again on {device}.",
     "endCurrent": "You’ll be signed out on this device.",
     "ended": "Session ended."
+  },
+  "Instagram": {
+    "how": "How to connect",
+    "switch": "In Instagram, open your profile → ☰ → Account type and tools → Switch to professional account. Choose Creator or Business. If you already have a professional profile, continue to the next step.",
+    "login": "Select Connect Instagram below and sign in to the account you want on Instagram.",
+    "allow": "Allow content publishing, comment management and messaging. When you return here, check the connected username.",
+    "connected": "Instagram connected.",
+    "cancelled": "Connection cancelled.",
+    "failed": "Could not complete the action. Try again and grant the requested permissions.",
+    "loadError": "Could not load connections.",
+    "retry": "Retry",
+    "unavailable": "An administrator needs to configure Instagram for this app.",
+    "expired": "Access expired. Connect this account again.",
+    "active": "Connected",
+    "remove": "Remove from app",
+    "connect": "Connect Instagram"
   }
 }

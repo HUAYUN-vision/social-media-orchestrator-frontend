@@ -1,19 +1,21 @@
 'use client';
 
-import { ChevronRight, Send } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { sections, type Section } from '@/auth/sections';
 import { useSession } from '@/auth/SessionProvider';
 import { PageLink } from '@/i18n/PageLink';
+import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
 
 import styles from './account.module.css';
 import { Automations } from './Automations';
+import { Instagram } from './Instagram';
 import { ProfileForm } from './ProfileForm';
 import { Security } from './Security';
 import { Social } from './Social';
 
-export function AccountPage({ section, network }: { section: Section; network?: 'telegram' }) {
+export function AccountPage({ section, network }: { section: Section; network?: 'telegram' | 'instagram' }) {
   const { user, restoring, offline } = useSession();
   const t = useTranslations('Account');
   if (restoring || !user) {
@@ -38,15 +40,25 @@ export function AccountPage({ section, network }: { section: Section; network?: 
         ) : section === 'automations' ? (
           network === 'telegram' ? (
             <Automations key={user.id} owner={user.id} />
-          ) : (
-            <PageLink href="/profile/automations/telegram" className={styles.networkLink}>
-              <Send size={20} aria-hidden="true" />
-              Telegram
-              <ChevronRight size={18} aria-hidden="true" />
-            </PageLink>
+          ) : network === 'instagram' ? null : (
+            <>
+              <PageLink href="/profile/automations/telegram" className={styles.networkLink}>
+                <NetworkAvatar network="telegram" />
+                Telegram
+                <ChevronRight size={18} aria-hidden="true" />
+              </PageLink>
+              <PageLink href="/profile/automations/instagram" className={styles.networkLink}>
+                <NetworkAvatar network="instagram" />
+                Instagram
+                <ChevronRight size={18} aria-hidden="true" />
+              </PageLink>
+            </>
           )
         ) : section === 'social' ? (
-          <Social key={user.id} id={user.id} />
+          <>
+            <Social key={user.id} id={user.id} />
+            <Instagram key={'instagram-' + user.id} id={user.id} />
+          </>
         ) : (
           <Security key={user.id} id={user.id} sessions={section === 'sessions'} />
         )}

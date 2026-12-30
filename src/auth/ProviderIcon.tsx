@@ -1,3 +1,5 @@
+import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
+
 import type { Provider } from './model';
 
 export function ProviderIcon({ provider }: { provider: Provider }) {
@@ -18,12 +20,6 @@ export function ProviderIcon({ provider }: { provider: Provider }) {
       />
     </svg>
   ) : (
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="12" fill="#229ed9" />
-      <path
-        fill="white"
-        d="M5 11.5 18 6.4q1.2-.5.9 1L17 17.6q-.2 1.2-1.4.5l-4.3-3.2q-1-.7 0-1.5l4.6-4.2q.5-.6-.3-.2l-6.7 4.2q-.6.4-1.4.1L5 12.5q-1.3-.4 0-1"
-      />
-    </svg>
+    <NetworkAvatar network="telegram" size={20} />
   );
 }

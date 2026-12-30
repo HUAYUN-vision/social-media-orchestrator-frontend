@@ -11,6 +11,10 @@ const promptColumns = {
   revoke: 'ask_revoke',
   policy: 'ask_policy',
   methods: 'ask_methods',
+  socialAccounts: 'ask_social_accounts',
+  createRule: 'ask_create_rule',
+  editRule: 'ask_edit_rule',
+  deleteRule: 'ask_delete_rule',
 } as const;
 
 let localKey: Buffer | undefined;
@@ -56,7 +60,7 @@ export function hasFactor(id: string) {
 export function promptsFor(id: string): PromptPoint[] {
   const row = db()
     .prepare(
-      `SELECT ask_login, ask_revoke, ask_policy, ask_methods FROM factors
+      `SELECT ${Object.values(promptColumns).join(', ')} FROM factors
       WHERE user_id = ? AND pending_session IS NULL`,
     )
     .get(id);
@@ -70,12 +74,7 @@ export function asks(id: string, point: PromptPoint) {
 
 export function setPrompt(id: string, point: PromptPoint, enabled: boolean) {
   const value = enabled ? 1 : 0;
-  const statement = {
-    login: 'UPDATE factors SET ask_login = ? WHERE user_id = ? AND pending_session IS NULL',
-    revoke: 'UPDATE factors SET ask_revoke = ? WHERE user_id = ? AND pending_session IS NULL',
-    policy: 'UPDATE factors SET ask_policy = ? WHERE user_id = ? AND pending_session IS NULL',
-    methods: 'UPDATE factors SET ask_methods = ? WHERE user_id = ? AND pending_session IS NULL',
-  }[point];
+  const statement = `UPDATE factors SET ${promptColumns[point]} = ? WHERE user_id = ? AND pending_session IS NULL`;
   return db().prepare(statement).run(value, id).changes === 1;
 }
 

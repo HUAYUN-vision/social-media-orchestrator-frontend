@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 
+import { requireActionCode } from '@/auth/server/action-code';
 import { authenticated, failure, json } from '@/auth/server/http';
 import { begin, cancel, password, remove, status, verifyCode } from '@/auth/server/social';
 import { readJson } from '@/shared/lib/read-json.server';
@@ -31,6 +32,10 @@ export async function POST(request: NextRequest) {
   const input = command.safeParse(await readJson(request, 8192));
   if (!input.success || input.data.id !== id) return failure('invalid');
   const data = input.data;
+  if (data.action === 'start' || data.action === 'phone' || data.action === 'remove') {
+    const denied = requireActionCode(request, id, 'socialAccounts');
+    if (denied) return denied;
+  }
   if (data.action === 'start' && !begin(id, session)) return failure('limited');
   if (data.action === 'phone' && !begin(id, session, data.phone)) return failure('limited');
   if (data.action === 'code' && !verifyCode(session, data.code)) return failure('expired');

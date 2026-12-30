@@ -34,7 +34,16 @@ export type DeviceSession = {
   seen: number;
 };
 
-export const promptPoints = ['login', 'revoke', 'policy', 'methods'] as const;
+export const promptPoints = [
+  'login',
+  'revoke',
+  'policy',
+  'methods',
+  'socialAccounts',
+  'createRule',
+  'editRule',
+  'deleteRule',
+] as const;
 export type PromptPoint = (typeof promptPoints)[number];
 
 export type Account = {
