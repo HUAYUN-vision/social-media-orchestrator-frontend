@@ -50,3 +50,23 @@ a {
   color: inherit;
   text-decoration: none;
 }
+
+/* iOS в PWA зумит страницу, если у поля меньше 16px, и после ввода масштаб не возвращается.
+   :where не перебивает более крупный шрифт у конкретного поля. */
+:where(
+  input:not(
+    [type='button'],
+    [type='checkbox'],
+    [type='file'],
+    [type='hidden'],
+    [type='image'],
+    [type='radio'],
+    [type='range'],
+    [type='reset'],
+    [type='submit']
+  ),
+  textarea,
+  select
+) {
+  font-size: max(16px, 1rem);
+}

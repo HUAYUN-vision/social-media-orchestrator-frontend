@@ -20,6 +20,7 @@
   border-radius: 8px;
   padding: 10px;
   font: inherit;
+  font-size: max(16px, 1rem);
   color: inherit;
   background: var(--color-background);
 }
