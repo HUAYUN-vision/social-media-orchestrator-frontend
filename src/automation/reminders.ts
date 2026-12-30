@@ -43,7 +43,11 @@ export function attachReminders(
           r.enabled &&
           r.trigger === 'reminder' &&
           matchesKeywords(r, message.message || '') &&
-          (r.scope === 'private' ? event.isPrivate : message.peerId instanceof Api.PeerChannel && !message.post),
+          (r.scope === 'people'
+            ? event.isPrivate && r.include.includes(chat)
+            : r.scope === 'private'
+              ? event.isPrivate
+              : message.peerId instanceof Api.PeerChannel && !message.post),
       );
       if (!candidates.length) return;
       let channel: string | undefined;
@@ -119,6 +123,10 @@ export function attachReminders(
             root = Number(row.root),
             id = Number(row.message);
           const key = [rule.id, chat, Number(row.slot), id, Number(row.due)];
+          if (rule.scope === 'people' && !rule.include.includes(chat)) {
+            remove.run(...key);
+            continue;
+          }
           try {
             const peer = await resolvePeer(chat);
             const [message] = await client.getMessages(peer, root ? { ids: [id] } : { limit: 1 });

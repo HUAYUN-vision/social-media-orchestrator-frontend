@@ -4,12 +4,13 @@ import { signIn } from '@/auth/server/accounts';
 import { cookieName, cookieOptions, siteOrigin } from '@/auth/server/config';
 import { deviceName, failure, json, setLoginCookies } from '@/auth/server/http';
 import { telegramWebAppUser } from '@/auth/server/telegram-webapp';
+import { readJson } from '@/shared/lib/read-json.server';
 
 export async function POST(request: NextRequest) {
   const origin = siteOrigin(request);
   if (!origin || request.headers.get('origin') !== origin) return failure('unauthorized');
-  const body = await request.json().catch(() => null);
-  const initData = body?.initData;
+  const body = await readJson(request, 64 * 1024);
+  const initData = body && typeof body === 'object' && 'initData' in body ? body.initData : null;
   if (typeof initData !== 'string') return failure('failed');
   const user = telegramWebAppUser(initData);
   if (!user) return failure('invalid');

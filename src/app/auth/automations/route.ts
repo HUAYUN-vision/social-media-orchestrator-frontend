@@ -9,6 +9,7 @@ import { connectedAccount, status } from '@/auth/server/social';
 import { inspectHistory } from '@/automation/history';
 import { historyFilterSchema, ruleSchema } from '@/automation/model';
 import { rules, store } from '@/automation/runtime';
+import { readJson } from '@/shared/lib/read-json.server';
 
 async function validRecipients(client: TelegramClient, account: string, recipients: Set<string>) {
   recipients.delete(account);
@@ -109,7 +110,7 @@ const command = z.discriminatedUnion('op', [
 export async function POST(req: NextRequest) {
   const auth = authenticated(req);
   if (!auth) return failure('unauthorized');
-  const parsed = command.safeParse(await req.json().catch(() => null));
+  const parsed = command.safeParse(await readJson(req, 512 * 1024));
   if (!parsed.success) {
     const issue = parsed.error.issues.find((i) => i.path[0] === 'rule');
     return issue ? json({ field: issue.path.slice(1).join('.') }, 422) : failure('invalid');

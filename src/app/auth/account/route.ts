@@ -10,6 +10,7 @@ import { asks, checkCode, enableFactor, hasFactor, prepareFactor, setPrompt } fr
 import { authenticated, failure, json } from '@/auth/server/http';
 import { beginLogin } from '@/auth/server/oidc';
 import { routing } from '@/i18n/routing';
+import { readJson } from '@/shared/lib/read-json.server';
 
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('setup') }),
@@ -31,7 +32,7 @@ export function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = authenticated(request);
   if (!auth) return failure('unauthorized');
-  const input = payload.safeParse(await request.json().catch(() => null));
+  const input = payload.safeParse(await readJson(request, 8192));
   if (!input.success || input.data.id !== auth.id) return failure('unauthorized');
   const { id, code, command } = input.data;
   const { session, origin, token } = auth;

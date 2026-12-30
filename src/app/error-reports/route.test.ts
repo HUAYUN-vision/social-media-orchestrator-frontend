@@ -112,5 +112,6 @@ describe('POST /error-reports', () => {
     expect((await POST(post({ component: 'Alone' }))).status).toBe(400);
     const huge = post({ message: 'x'.repeat(9000) }, { 'content-length': '9000', 'x-forwarded-for': '10.0.0.9' });
     expect((await POST(huge)).status).toBe(413);
+    expect((await POST(post({ message: 'я'.repeat(4000) }))).status).toBe(413);
   });
 });

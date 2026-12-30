@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { authenticated, failure, json } from '@/auth/server/http';
 import { begin, cancel, password, remove, status, verifyCode } from '@/auth/server/social';
+import { readJson } from '@/shared/lib/read-json.server';
 
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.enum(['start', 'cancel']), id: z.string() }),
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
   const auth = authenticated(request);
   if (!auth) return failure('unauthorized');
   const { id, session } = auth;
-  const input = command.safeParse(await request.json().catch(() => null));
+  const input = command.safeParse(await readJson(request, 8192));
   if (!input.success || input.data.id !== id) return failure('invalid');
   const data = input.data;
   if (data.action === 'start' && !begin(id, session)) return failure('limited');

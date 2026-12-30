@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronRight, Send } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { sections, type Section } from '@/auth/sections';
@@ -12,7 +13,7 @@ import { ProfileForm } from './ProfileForm';
 import { Security } from './Security';
 import { Social } from './Social';
 
-export function AccountPage({ section }: { section: Section }) {
+export function AccountPage({ section, network }: { section: Section; network?: 'telegram' }) {
   const { user, restoring, offline } = useSession();
   const t = useTranslations('Account');
   if (restoring || !user) {
@@ -35,7 +36,15 @@ export function AccountPage({ section }: { section: Section }) {
         {section === 'profile' ? (
           <ProfileForm key={user.id} user={user} />
         ) : section === 'automations' ? (
-          <Automations key={user.id} owner={user.id} />
+          network === 'telegram' ? (
+            <Automations key={user.id} owner={user.id} />
+          ) : (
+            <PageLink href="/profile/automations/telegram" className={styles.networkLink}>
+              <Send size={20} aria-hidden="true" />
+              Telegram
+              <ChevronRight size={18} aria-hidden="true" />
+            </PageLink>
+          )
         ) : section === 'social' ? (
           <Social key={user.id} id={user.id} />
         ) : (

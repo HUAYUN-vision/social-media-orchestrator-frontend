@@ -87,10 +87,16 @@ function HistoryPreview({
     if (rule.trigger === 'reminder')
       return rule.scope === 'selected'
         ? d.kind === 'post' && rule.include.includes(d.id)
-        : d.kind === 'private' && !d.bot && d.id !== rule.account;
+        : d.kind === 'private' &&
+            !d.bot &&
+            d.id !== rule.account &&
+            (rule.scope !== 'people' || rule.include.includes(d.id));
     return (
       (rule.trigger === 'post' ? d.kind === 'post' : d.kind !== 'post') &&
-      (rule.scope === 'all' || (rule.scope === 'selected' ? rule.include.includes(d.id) : rule.scope === d.kind)) &&
+      (rule.scope === 'all' ||
+        (['selected', 'people', 'groups'].includes(rule.scope)
+          ? rule.include.includes(d.id)
+          : rule.scope === d.kind)) &&
       !rule.exclude.includes(d.id)
     );
   });
@@ -483,6 +489,8 @@ export function Automations({ owner }: { owner: string }) {
     all: t('Все группы и ЛС', 'All groups and DMs'),
     private: t('Только ЛС', 'DMs only'),
     group: t('Только группы', 'Groups only'),
+    people: t('ЛС выбранных людей', 'DMs from selected people'),
+    groups: t('Выбранные группы', 'Selected groups'),
     selected: t('Выбранные переписки', 'Selected conversations'),
   };
   const triggers = {
@@ -547,9 +555,13 @@ export function Automations({ owner }: { owner: string }) {
     }
   }
   const kindsForRule = dialogs.filter((d) =>
-    rule?.trigger === 'post'
-      ? d.kind === 'post'
-      : d.kind !== 'post' && (!['private', 'group'].includes(rule?.scope || '') || d.kind === rule?.scope),
+    rule?.scope === 'people'
+      ? d.kind === 'private' && !d.bot && d.id !== rule.account
+      : rule?.scope === 'groups'
+        ? d.kind === 'group'
+        : rule?.trigger === 'post'
+          ? d.kind === 'post'
+          : d.kind !== 'post' && (!['private', 'group'].includes(rule?.scope || '') || d.kind === rule?.scope),
   );
   const source = dialogs.find((d) => d.id === sampleId);
   const zone = rule && ruleSchema.shape.zone.safeParse(rule.zone).success ? rule.zone : 'UTC';
@@ -783,12 +795,26 @@ export function Automations({ owner }: { owner: string }) {
                   onChange={(e) => patch({ scope: e.target.value as Rule['scope'], include: [] })}
                 >
                   <option value="private">{labels.private}</option>
+                  <option value="people">{labels.people}</option>
                   <option value="selected">
                     {t('Комментарии выбранных каналов', 'Comments on selected channels')}
                   </option>
                 </select>
               </label>
-              {rule.scope === 'private' && (
+              {rule.scope === 'people' && (
+                <>
+                  <DialogPicker
+                    field={field('include')}
+                    label={t('Выбрать людей', 'Select people')}
+                    multiple
+                    items={kindsForRule}
+                    selected={rule.include}
+                    onChange={(include) => patch({ include })}
+                  />
+                  {hint('include', 'Выберите хотя бы одного человека.', 'Select at least one person.')}
+                </>
+              )}
+              {['people', 'private'].includes(rule.scope) && (
                 <p>
                   {t(
                     'Отсчёт начинается с последнего входящего сообщения. Ваш ответ в диалоге или реакция на это сообщение завершают напоминания.',
@@ -873,7 +899,10 @@ export function Automations({ owner }: { owner: string }) {
             <>
               <label>
                 {t('Откуда принимать сообщения', 'Source conversations')}
-                <select value={rule.scope} onChange={(e) => patch({ scope: e.target.value as Rule['scope'] })}>
+                <select
+                  value={rule.scope}
+                  onChange={(e) => patch({ scope: e.target.value as Rule['scope'], include: [] })}
+                >
                   {Object.entries(labels)
                     .filter(([v]) => rule.trigger === 'message' || ['all', 'selected'].includes(v))
                     .map(([v, l]) => (
@@ -884,14 +913,18 @@ export function Automations({ owner }: { owner: string }) {
                 </select>
               </label>
               {(['include', 'exclude'] as const)
-                .filter((k) => k === 'exclude' || rule.scope === 'selected')
+                .filter((k) => k === 'exclude' || ['people', 'groups', 'selected'].includes(rule.scope))
                 .map((k) => (
                   <div key={k}>
                     <DialogPicker
                       field={field(k)}
                       label={
                         k === 'include'
-                          ? t('Выбрать переписки', 'Select conversations')
+                          ? rule.scope === 'people'
+                            ? t('Выбрать людей', 'Select people')
+                            : rule.scope === 'groups'
+                              ? t('Выбрать группы', 'Select groups')
+                              : t('Выбрать переписки', 'Select conversations')
                           : t('Исключить переписки', 'Exclude conversations')
                       }
                       multiple

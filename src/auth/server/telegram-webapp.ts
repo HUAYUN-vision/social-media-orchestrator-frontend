@@ -4,7 +4,6 @@ import { createHmac, createPublicKey, timingSafeEqual, verify, type KeyObject } 
 // Подпись живёт сутки: initData выдаётся при открытии миниаппа и не обновляется.
 const maxAgeSeconds = 86400;
 const productionKey = 'e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d';
-const testKey = '40055058a4ee38156a06562e52eece92a771bcd8346a8c4615cb7376eddf72ec';
 const ed25519Prefix = Buffer.from('302a300506032b6570032100', 'hex');
 
 export type TelegramWebAppUser = { subject: string; name: string };
@@ -17,7 +16,7 @@ function ed25519Key(hex: string): KeyObject {
   });
 }
 
-const telegramKeys = [ed25519Key(productionKey), ed25519Key(testKey)];
+const telegramKey = ed25519Key(productionKey);
 
 function configuredBots() {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? '';
@@ -61,13 +60,11 @@ function signatureMatches(entries: [string, string][], signature: string, botId:
   }
   if (received.length !== 64) return false;
   const message = Buffer.from(botId + ':WebAppData\n' + checkString(entries));
-  return telegramKeys.some((key) => {
-    try {
-      return verify(null, message, key, received);
-    } catch {
-      return false;
-    }
-  });
+  try {
+    return verify(null, message, telegramKey, received);
+  } catch {
+    return false;
+  }
 }
 
 function userFromField(raw: string): TelegramWebAppUser | null {

@@ -3,10 +3,14 @@ import { z } from 'zod';
 
 import { errorOrigins, errorRuntimes, errorSources, normalizeErrorEvent } from '@/shared/lib/error-event';
 import { recordError } from '@/shared/lib/error-log.server';
+import { readJson } from '@/shared/lib/read-json.server';
 
 const noStore = { 'Cache-Control': 'private, no-store' };
 const MAX_BODY = 8000;
 const LIMIT = 30;
+const PROCESS_LIMIT = 1000;
+let remaining = PROCESS_LIMIT;
+let resetAt = 0;
 const WINDOW_MS = 60_000;
 
 const hits = new Map<string, { count: number; reset: number }>();
@@ -44,17 +48,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: 'Too many errors' }, { status: 429, headers: noStore });
   }
 
-  const text = await request.text();
-  if (text.length > MAX_BODY) {
+  const json = await readJson(request, MAX_BODY);
+  if (json === undefined) {
     return NextResponse.json({ message: 'Payload too large' }, { status: 413, headers: noStore });
   }
 
-  let json: unknown;
-  try {
-    json = JSON.parse(text) as unknown;
-  } catch {
-    return NextResponse.json({ message: 'Invalid error report' }, { status: 400, headers: noStore });
-  }
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success || !parsed.data.message) {
     return NextResponse.json({ message: 'Invalid error report' }, { status: 400, headers: noStore });
@@ -105,12 +103,22 @@ function clientIp(request: NextRequest): string {
 
 function limited(ip: string): boolean {
   const now = Date.now();
+  if (now >= resetAt) {
+    remaining = PROCESS_LIMIT;
+    resetAt = now + WINDOW_MS;
+    for (const [key, slot] of hits) {
+      if (now >= slot.reset) hits.delete(key);
+    }
+  }
+  if (remaining === 0) return true;
   const slot = hits.get(ip);
   if (!slot || now > slot.reset) {
-    if (hits.size > 1000) hits.clear();
+    remaining--;
     hits.set(ip, { count: 1, reset: now + WINDOW_MS });
     return false;
   }
-  slot.count += 1;
-  return slot.count > LIMIT;
+  if (slot.count >= LIMIT) return true;
+  slot.count++;
+  remaining--;
+  return false;
 }

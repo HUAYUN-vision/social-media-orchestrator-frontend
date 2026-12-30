@@ -23,11 +23,15 @@ describe('Telegram rule matching', () => {
       ['private', true, false],
       ['group', false, true],
       ['selected', true, true],
+      ['people', true, false],
+      ['groups', false, true],
     ] as const) {
       expect(matches({ ...rule, scope }, 'private', '1', 'ОПТ?')).toBe(dm);
       expect(matches({ ...rule, scope }, 'group', '-2', 'ОПТ?')).toBe(group);
       expect(matches({ ...rule, scope }, 'post', '-2', 'опт')).toBe(false);
     }
+    expect(matches({ ...rule, scope: 'people' }, 'private', '2', 'опт')).toBe(false);
+    expect(matches({ ...rule, scope: 'groups' }, 'group', '-4', 'опт')).toBe(false);
     expect(matches({ ...rule, scope: 'selected' }, 'private', '2', 'опт')).toBe(false);
     expect(matches({ ...rule, trigger: 'post' }, 'post', '-2', 'опт')).toBe(true);
   });

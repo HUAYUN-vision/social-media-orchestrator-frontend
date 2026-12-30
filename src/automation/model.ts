@@ -10,7 +10,7 @@ export const ruleSchema = z
     account: z.string().regex(/^\d+$/),
     enabled: z.boolean(),
     trigger: z.enum(['message', 'post', 'schedule', 'reminder']),
-    scope: z.enum(['all', 'group', 'private', 'selected']),
+    scope: z.enum(['all', 'group', 'private', 'selected', 'people', 'groups']),
     include: z.array(peer).max(1000),
     exclude: z.array(peer).max(1000),
     keywords: z.string().max(2000),
@@ -48,15 +48,23 @@ export const ruleSchema = z
       for (const field of ['delayMinutes', 'repeatMinutes'] as const) {
         if (!rule[field]) ctx.addIssue({ code: 'custom', path: [field], message: 'Enter minutes' });
       }
-      if (!['private', 'selected'].includes(rule.scope))
+      if (!['private', 'selected', 'people'].includes(rule.scope))
         ctx.addIssue({ code: 'custom', path: ['scope'], message: 'Select reminder source' });
       if (rule.scope === 'selected' && rule.include.some((id) => Number(id) >= -1000000000000))
         ctx.addIssue({ code: 'custom', path: ['include'], message: 'Select channels' });
       if (rule.actions.some((a) => a.kind !== 'notify'))
         ctx.addIssue({ code: 'custom', path: ['actions'], message: 'Choose bot notifications' });
     }
-    if (rule.trigger !== 'schedule' && rule.scope === 'selected' && !rule.include.length)
+    if (rule.trigger !== 'schedule' && ['selected', 'people', 'groups'].includes(rule.scope) && !rule.include.length)
       ctx.addIssue({ code: 'custom', path: ['include'], message: 'Select a conversation' });
+    if (rule.scope === 'people' || rule.scope === 'groups') {
+      if (rule.trigger !== 'message' && !(rule.scope === 'people' && rule.trigger === 'reminder'))
+        ctx.addIssue({ code: 'custom', path: ['scope'], message: 'Invalid source' });
+      if (
+        rule.include.some((id) => (rule.scope === 'people' ? Number(id) <= 0 || id === rule.account : Number(id) >= 0))
+      )
+        ctx.addIssue({ code: 'custom', path: ['include'], message: 'Invalid conversation' });
+    }
     rule.actions.forEach((action, index) => {
       if (action.kind === 'send' && !peer.safeParse(action.target).success)
         ctx.addIssue({ code: 'custom', path: ['actions', index, 'target'], message: 'Select a destination' });
@@ -86,7 +94,8 @@ export function matches(r: Filters, kind: Dialog['kind'], id: string, text: stri
     r.exclude.includes(id)
   )
     return false;
-  if (r.scope === 'selected' && !r.include.includes(id)) return false;
+  if ((r.scope === 'people' && kind !== 'private') || (r.scope === 'groups' && kind !== 'group')) return false;
+  if (['selected', 'people', 'groups'].includes(r.scope) && !r.include.includes(id)) return false;
   if (r.trigger === 'message' && (r.scope === 'private' || r.scope === 'group') && kind !== r.scope) return false;
   return matchesKeywords(r, text);
 }

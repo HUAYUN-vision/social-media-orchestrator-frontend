@@ -30,7 +30,14 @@ export async function inspectHistory(
     if (!linked) return result;
     const group = full.chats.find((chat) => chat instanceof Api.Channel && chat.id.equals(linked));
     peer = await client.getInputEntity(group || new Api.PeerChannel({ channelId: linked }));
-  } else if (rule.trigger === 'reminder' && (!privateChat || dialog.bot || dialog.deleted || source === rule.account))
+  } else if (
+    rule.trigger === 'reminder' &&
+    ((rule.scope === 'people' && !rule.include.includes(source)) ||
+      !privateChat ||
+      dialog.bot ||
+      dialog.deleted ||
+      source === rule.account)
+  )
     return result;
 
   const candidates: Api.Message[] = [];
