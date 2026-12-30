@@ -1,14 +1,16 @@
 'use client';
 import { useLocale } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   localTime,
   nextScheduledTime,
   matches,
-  renderText,
+  matchesKeywords,
+  formatMessage,
   ruleSchema,
   type Dialog,
+  type HistoryResult,
   type Rule,
 } from '@/automation/model';
 import { PageLink } from '@/i18n/PageLink';
@@ -16,6 +18,39 @@ import { Avatar } from '@/shared/ui/Avatar/Avatar';
 
 import styles from './account.module.css';
 import form from './automations.module.css';
+
+function MessagePreview({ template, values }: { template: string; values: Record<string, string> }) {
+  const { text, entities } = formatMessage(template, values);
+  let index = 0;
+  function content(start: number, end: number): ReactNode[] {
+    const nodes: ReactNode[] = [];
+    let cursor = start;
+    while (index < entities.length) {
+      const entity = entities[index]!;
+      if (entity.offset >= end) break;
+      index++;
+      nodes.push(text.slice(cursor, entity.offset));
+      cursor = entity.offset + entity.length;
+      const Tag = {
+        bold: 'strong',
+        italic: 'em',
+        underline: 'u',
+        strikethrough: 's',
+        code: 'code',
+        blockquote: 'blockquote',
+        spoiler: 'span',
+      }[entity.type] as 'strong' | 'em' | 'u' | 's' | 'code' | 'blockquote' | 'span';
+      nodes.push(
+        <Tag key={index} className={entity.type === 'spoiler' ? form.spoiler : undefined}>
+          {content(entity.offset, cursor)}
+        </Tag>,
+      );
+    }
+    nodes.push(text.slice(cursor, end));
+    return nodes;
+  }
+  return <div className={form.messagePreview}>{content(0, text.length)}</div>;
+}
 
 type Saved = Rule & { id: string };
 type Data = {
@@ -28,6 +63,184 @@ async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, { cache: 'no-store', signal });
   if (!res.ok) throw Error();
   return res.json();
+}
+function HistoryPreview({
+  rule,
+  owner,
+  id,
+  dialogs,
+  t,
+}: {
+  rule: Rule;
+  owner: string;
+  id?: string;
+  dialogs: Dialog[];
+  t: (ru: string, en: string) => string;
+}) {
+  const [source, setSource] = useState('');
+  const [days, setDays] = useState(1);
+  const [response, setResponse] = useState<{ key: string; result?: HistoryResult; error?: boolean }>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const selected = dialogs.find((d) => d.id === source);
+  const eligible = dialogs.filter((d) => {
+    if (rule.trigger === 'reminder')
+      return rule.scope === 'selected'
+        ? d.kind === 'post' && rule.include.includes(d.id)
+        : d.kind === 'private' && !d.bot && d.id !== rule.account;
+    return (
+      (rule.trigger === 'post' ? d.kind === 'post' : d.kind !== 'post') &&
+      (rule.scope === 'all' || (rule.scope === 'selected' ? rule.include.includes(d.id) : rule.scope === d.kind)) &&
+      !rule.exclude.includes(d.id)
+    );
+  });
+  const active = eligible.some((d) => d.id === source);
+  const key = JSON.stringify([rule, id, source, days]);
+  const state = active && response?.key === key ? response : undefined;
+  const result = state?.result;
+  const loading = !!state && !result && !state.error;
+  async function check() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setResponse({ key });
+    const end = new Date();
+    end.setHours(0, 0, 0, 0);
+    const start = new Date(end);
+    start.setDate(start.getDate() - days);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal,
+        body: JSON.stringify({
+          op: 'history',
+          owner,
+          id,
+          rule,
+          source,
+          start: start.getTime() / 1000,
+          end: end.getTime() / 1000,
+        }),
+      });
+      if (!res.ok) throw Error();
+      const result: HistoryResult = await res.json();
+      if (!controller.signal.aborted) setResponse({ key, result });
+    } catch {
+      if (!controller.signal.aborted) setResponse({ key, error: true });
+    }
+  }
+  return (
+    <details>
+      <summary>{t('Проверить на истории Telegram', 'Test on Telegram history')}</summary>
+      <DialogPicker
+        label={t('Где проверить правило', 'Conversation to check')}
+        items={eligible}
+        selected={active ? [source] : []}
+        onChange={(ids) => setSource(ids[0] ?? '')}
+      />
+      <label>
+        {t('Период', 'Period')}
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <option value={1}>{t('Вчера', 'Yesterday')}</option>
+          <option value={7}>{t('Предыдущие 7 полных дней', 'Previous 7 full days')}</option>
+        </select>
+      </label>
+      <p>
+        {t(
+          'По местному времени устройства. Проверка читает историю без отправки сообщений.',
+          'Dates use your device time zone. The test reads history without sending messages.',
+        )}
+      </p>
+      {rule.trigger === 'reminder' && (
+        <p>
+          {t(
+            'Результат показывает сообщения, которые запустили бы таймер. Момент ответа или реакции в прошлом не восстанавливается.',
+            'Results show messages that would start a timer. Historical reply and reaction times are not simulated.',
+          )}
+        </p>
+      )}
+      <button className={styles.button} type="button" disabled={!active || loading} onClick={check}>
+        {loading ? t('Проверяем…', 'Checking…') : t('Проверить историю', 'Check history')}
+      </button>
+      <div aria-live="polite">
+        {state?.error && (
+          <p>
+            {t(
+              'Не удалось прочитать историю. Проверьте подключение аккаунта и доступ к переписке.',
+              'Could not read history. Check the account connection and conversation access.',
+            )}
+          </p>
+        )}
+        {result && (
+          <>
+            <p>
+              {t('Проверено сообщений', 'Messages checked')} · {result.scanned}. {t('Совпадений', 'Matches')} ·{' '}
+              {result.matched}.
+            </p>
+            {result.overlapping > 0 && (
+              <p>
+                {t('Сообщений, подходящих нескольким правилам', 'Messages matching multiple rules')} ·{' '}
+                {result.overlapping}
+              </p>
+            )}
+            {result.truncated && (
+              <p>
+                {t('Проверены последние 1000 сообщений периода.', 'Checked the latest 1000 messages in the period.')}
+              </p>
+            )}
+            {result.matched > 0 && (
+              <p>
+                {rule.actions
+                  .map((a) => {
+                    const target =
+                      a.kind === 'reply' ? selected?.id : a.kind === 'notify' ? a.recipient || rule.account : a.target;
+                    const name = dialogs.find((d) => d.id === target)?.name || target;
+                    return (
+                      (a.kind === 'reply'
+                        ? t('Ответить', 'Reply')
+                        : a.kind === 'notify'
+                          ? t('Оповестить', 'Notify')
+                          : t('Опубликовать', 'Publish')) +
+                      ' → ' +
+                      (name || '…')
+                    );
+                  })
+                  .join(' · ')}
+              </p>
+            )}
+            {result.matched > result.examples.length && (
+              <p>{t('Показаны последние 50 совпадений.', 'Showing the latest 50 matches.')}</p>
+            )}
+            <ol>
+              {result.examples.map((item) => (
+                <li key={item.id}>
+                  <time dateTime={new Date(item.date * 1000).toISOString()}>
+                    {new Date(item.date * 1000).toLocaleString()}
+                  </time>
+                  <p>{item.text || t('Сообщение без текста', 'Message without text')}</p>
+                  {item.values && (
+                    <details>
+                      <summary>{t('Текст действий', 'Action messages')}</summary>
+                      {rule.actions.map((action, i) => (
+                        <MessagePreview key={i} template={action.text} values={item.values!} />
+                      ))}
+                    </details>
+                  )}
+                  {item.conflicts.length > 0 && (
+                    <p>
+                      {t('Также сработали бы', 'Would also match')} · {item.conflicts.join(', ')}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </div>
+    </details>
+  );
 }
 function controlProps(field: string, invalid: boolean) {
   return {
@@ -275,6 +488,7 @@ export function Automations({ owner }: { owner: string }) {
   const triggers = {
     message: t('Входящее сообщение', 'Incoming message'),
     post: t('Пост в канале', 'Channel post'),
+    reminder: t('Нет ответа или реакции', 'Awaiting reply or reaction'),
     schedule: t('По расписанию', 'Schedule'),
   };
   function create() {
@@ -351,6 +565,13 @@ export function Automations({ owner }: { owner: string }) {
       ? {}
       : {
           'message.text': sample,
+          'sender.id': '123456',
+          'sender.username': 'alex',
+          'sender.first_name': 'Alex',
+          'sender.last_name': 'Kim',
+          'chat.id': source?.id || '-1001234567890',
+          'chat.username': 'example_chat',
+          'message.id': '42',
           'sender.name': t('Автор', 'Sender'),
           'chat.title': source?.name || 'Telegram',
           'message.link': '',
@@ -523,12 +744,26 @@ export function Automations({ owner }: { owner: string }) {
                   zone: ruleSchema.shape.zone.safeParse(rule.zone).success
                     ? rule.zone
                     : Intl.DateTimeFormat().resolvedOptions().timeZone,
-                  scope: 'all',
+                  scope: trigger === 'reminder' ? 'private' : 'all',
+                  delayMinutes: trigger === 'reminder' ? (rule.delayMinutes ?? 30) : undefined,
+                  repeatMinutes: trigger === 'reminder' ? (rule.repeatMinutes ?? 60) : undefined,
                   include: [],
                   exclude: [],
-                  actions: rule.actions.map((a) =>
-                    trigger === 'schedule' && a.kind === 'reply' ? { ...a, kind: 'send' } : a,
-                  ),
+                  actions:
+                    trigger === 'reminder'
+                      ? [
+                          {
+                            kind: 'notify',
+                            target: '',
+                            text: t(
+                              'Ждёт ответа · [chat.title]\n[message.text]\n[message.link]',
+                              'Awaiting reply · [chat.title]\n[message.text]\n[message.link]',
+                            ),
+                          },
+                        ]
+                      : rule.actions.map((a) =>
+                          trigger === 'schedule' && a.kind === 'reply' ? { ...a, kind: 'send' } : a,
+                        ),
                 });
               }}
             >
@@ -539,7 +774,66 @@ export function Automations({ owner }: { owner: string }) {
               ))}
             </select>
           </label>
-          {rule.trigger === 'schedule' ? (
+          {rule.trigger === 'reminder' ? (
+            <>
+              <label>
+                {t('Что отслеживать', 'Watch for replies in')}
+                <select
+                  value={rule.scope}
+                  onChange={(e) => patch({ scope: e.target.value as Rule['scope'], include: [] })}
+                >
+                  <option value="private">{labels.private}</option>
+                  <option value="selected">
+                    {t('Комментарии выбранных каналов', 'Comments on selected channels')}
+                  </option>
+                </select>
+              </label>
+              {rule.scope === 'private' && (
+                <p>
+                  {t(
+                    'Отсчёт начинается с последнего входящего сообщения. Ваш ответ в диалоге или реакция на это сообщение завершают напоминания.',
+                    'The timer starts with the latest incoming message. Reply in the chat or react to that message to stop reminders.',
+                  )}
+                </p>
+              )}
+              {rule.scope === 'selected' && (
+                <>
+                  <DialogPicker
+                    field={field('include')}
+                    label={t('Каналы', 'Channels')}
+                    multiple
+                    items={dialogs.filter((d) => d.kind === 'post')}
+                    selected={rule.include}
+                    onChange={(include) => patch({ include })}
+                  />
+                  {hint('include', 'Выберите канал.', 'Select a channel.')}
+                  <p>
+                    {t(
+                      'Аккаунт должен состоять в группе обсуждения канала. Ответьте на конкретный комментарий или поставьте на него реакцию, чтобы завершить напоминания.',
+                      'Join the channel discussion group. Reply directly to a comment or react to it to stop its reminders.',
+                    )}
+                  </p>
+                </>
+              )}
+              {(['delayMinutes', 'repeatMinutes'] as const).map((key) => (
+                <label key={key}>
+                  {key === 'delayMinutes'
+                    ? t('Первое напоминание через (минут)', 'First reminder after (minutes)')
+                    : t('Повторять каждые (минут)', 'Repeat every (minutes)')}
+                  <input
+                    {...field(key)}
+                    required
+                    type="number"
+                    min={1}
+                    max={525600}
+                    value={rule[key] ?? ''}
+                    onChange={(e) => patch({ [key]: e.target.value ? Number(e.target.value) : undefined })}
+                  />
+                  {hint(key, 'Введите от 1 до 525600 минут.', 'Enter 1 to 525600 minutes.')}
+                </label>
+              ))}
+            </>
+          ) : rule.trigger === 'schedule' ? (
             <>
               <label>
                 {t('Время', 'Time')}
@@ -612,6 +906,10 @@ export function Automations({ owner }: { owner: string }) {
                     )}
                   </div>
                 ))}
+            </>
+          )}
+          {rule.trigger !== 'schedule' && (
+            <>
               <label>
                 {t('Ключевые фразы через запятую', 'Keywords separated by commas')}
                 <input
@@ -623,6 +921,30 @@ export function Automations({ owner }: { owner: string }) {
                 {hint('keywords', 'Сократите ключевые фразы до 2000 символов.', 'Limit keywords to 2000 characters.')}
               </label>
               <label>
+                {t('Исключающие фразы через запятую', 'Excluded phrases separated by commas')}
+                <input
+                  {...field('excludeKeywords')}
+                  maxLength={2000}
+                  value={rule.excludeKeywords ?? ''}
+                  placeholder={t(
+                    'Например, не актуально, уже купил',
+                    'For example, already purchased, no longer needed',
+                  )}
+                  onChange={(e) => patch({ excludeKeywords: e.target.value })}
+                />
+                {hint(
+                  'excludeKeywords',
+                  'Сократите исключающие фразы до 2000 символов.',
+                  'Limit excluded phrases to 2000 characters.',
+                )}
+              </label>
+              <p>
+                {t(
+                  'Достаточно одной ключевой фразы. Любая исключающая фраза блокирует срабатывание. Регистр букв не учитывается.',
+                  'Any keyword can match. Any excluded phrase blocks the rule. Matching ignores case.',
+                )}
+              </p>
+              <label>
                 <input type="checkbox" checked={rule.whole} onChange={(e) => patch({ whole: e.target.checked })} />
                 {t('Только целые слова', 'Whole words only')}
               </label>
@@ -631,6 +953,17 @@ export function Automations({ owner }: { owner: string }) {
           {rule.actions.map((a, i) => {
             const change = (v: Partial<typeof a>) =>
               patch({ actions: rule.actions.map((old, j) => (j === i ? { ...old, ...v } : old)) });
+            const insert = (textarea: HTMLTextAreaElement, before: string, after = '') => {
+              const { selectionStart: start, selectionEnd: end } = textarea;
+              const selected = after ? a.text.slice(start, end) : '';
+              const text = a.text.slice(0, start) + before + selected + after + a.text.slice(end);
+              if (text.length > 4096) return;
+              change({ text });
+              requestAnimationFrame(() => {
+                textarea.focus();
+                textarea.setSelectionRange(start + before.length, start + before.length + selected.length);
+              });
+            };
             return (
               <fieldset key={i}>
                 <legend>
@@ -643,7 +976,9 @@ export function Automations({ owner }: { owner: string }) {
                   onChange={(e) => change({ kind: e.target.value as typeof a.kind, target: '', recipient: undefined })}
                 >
                   {Object.entries(kinds)
-                    .filter(([k]) => rule.trigger !== 'schedule' || k !== 'reply')
+                    .filter(([k]) =>
+                      rule.trigger === 'reminder' ? k === 'notify' : rule.trigger !== 'schedule' || k !== 'reply',
+                    )
                     .map(([k, l]) => (
                       <option key={k} value={k}>
                         {l}
@@ -711,8 +1046,39 @@ export function Automations({ owner }: { owner: string }) {
                   )}
                 </label>
                 <div className={styles.actions}>
+                  {[
+                    ['blockquote', t('Цитата', 'Quote')],
+                    ['s', t('Зачёркнутый', 'Strikethrough')],
+                    ['tg-spoiler', t('Спойлер', 'Spoiler')],
+                    ['b', t('Жирный', 'Bold')],
+                    ['i', t('Курсив', 'Italic')],
+                    ['u', t('Подчёркнутый', 'Underline')],
+                    ['code', t('Код', 'Code')],
+                  ].map(([tag, label]) => (
+                    <button
+                      type="button"
+                      key={tag}
+                      onClick={(event) =>
+                        insert(
+                          event.currentTarget.closest('fieldset')!.querySelector('textarea')!,
+                          '<' + tag + '>',
+                          '</' + tag + '>',
+                        )
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className={styles.actions}>
                   {Object.keys(values).map((k) => (
-                    <button type="button" key={k} onClick={() => change({ text: a.text + '[' + k + ']' })}>
+                    <button
+                      type="button"
+                      key={k}
+                      onClick={(event) =>
+                        insert(event.currentTarget.closest('fieldset')!.querySelector('textarea')!, '[' + k + ']')
+                      }
+                    >
                       {'[' + k + ']'}
                     </button>
                   ))}
@@ -741,7 +1107,7 @@ export function Automations({ owner }: { owner: string }) {
                 {t('Ближайшая отправка', 'Next delivery')} · {next.date} {next.time} ({zone})
               </p>
             )}
-            {rule.trigger !== 'schedule' && (
+            {rule.trigger !== 'schedule' && rule.trigger !== 'reminder' && (
               <>
                 <DialogPicker
                   label={t('Пример переписки', 'Sample conversation')}
@@ -756,16 +1122,35 @@ export function Automations({ owner }: { owner: string }) {
                 </label>
               </>
             )}
-            {rule.trigger === 'schedule' || (source && matches(rule, source.kind, source.id, sample)) ? (
+            {rule.trigger === 'reminder' && (
+              <label>
+                {t('Пример сообщения', 'Sample message')}
+                <input value={sample} onChange={(e) => setSample(e.target.value)} />
+              </label>
+            )}
+            {(rule.trigger === 'reminder' && matchesKeywords(rule, sample)) ||
+            rule.trigger === 'schedule' ||
+            (source && matches(rule, source.kind, source.id, sample)) ? (
               rule.actions.map((a, i) => (
-                <p key={i}>
-                  {kinds[a.kind]} · {renderText(a.text, values)}
-                </p>
+                <div key={i}>
+                  {kinds[a.kind]}
+                  <MessagePreview template={a.text} values={values} />
+                </div>
               ))
             ) : (
               <p>{t('Нет совпадения', 'No match')}</p>
             )}
           </details>
+          {rule.trigger !== 'schedule' && (
+            <HistoryPreview
+              key={rule.account + rule.trigger + rule.scope}
+              rule={rule}
+              owner={owner}
+              id={id}
+              dialogs={dialogs}
+              t={t}
+            />
+          )}
           <div className={styles.actions}>
             <button className={styles.primary} disabled={busy}>
               {busy ? t('Сохраняем…', 'Saving…') : t('Сохранить', 'Save')}

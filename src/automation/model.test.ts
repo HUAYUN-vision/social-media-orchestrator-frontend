@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { matches, renderText, localTime, type Rule } from './model';
+import { formatMessage, matches, renderText, localTime, type Rule } from './model';
 const rule: Rule = {
   name: 'test',
   enabled: true,
@@ -44,4 +44,30 @@ describe('Telegram rule matching', () => {
     });
     expect(renderText('[message.text] [now()]', { 'message.text': '[now()]', 'now()': '02:00' })).toBe('[now()] 02:00');
   });
+});
+
+it('formats template markup while treating Telegram values as literal text', () => {
+  expect(
+    formatMessage('🚀<blockquote><s>[sender.username]</s> <tg-spoiler>?</tg-spoiler></blockquote>', {
+      'sender.username': '<b>',
+    }),
+  ).toEqual({
+    text: '🚀<b> ?',
+    entities: [
+      { type: 'blockquote', offset: 2, length: 5 },
+      { type: 'strikethrough', offset: 2, length: 3 },
+      { type: 'spoiler', offset: 6, length: 1 },
+    ],
+  });
+});
+
+it('lets exclusions veto any positive keyword, including in whole-word and exclusion-only rules', () => {
+  const filter = { ...rule, keywords: 'цена, тариф', excludeKeywords: 'не актуально, тест., тест' };
+  const accepts = (text: string) => matches(filter, 'private', '1', text);
+  expect(accepts('Какой ТАРИФ?')).toBe(true);
+  expect(accepts('Цена НЕ АКТУАЛЬНО')).toBe(false);
+  expect(accepts('Цена тестовая')).toBe(true);
+  expect(matches({ ...filter, whole: false }, 'private', '1', 'цена тестовая')).toBe(false);
+  expect(matches({ ...filter, keywords: '' }, 'private', '1', 'Здравствуйте')).toBe(true);
+  expect(matches({ ...filter, keywords: '' }, 'private', '1', 'Тест!')).toBe(false);
 });

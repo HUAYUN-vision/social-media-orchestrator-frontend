@@ -40,3 +40,38 @@ it('focuses missing fields, rejects an unreachable recipient and allows saving a
   fireEvent.click(submit);
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
 });
+
+it('checks history for a draft and hides the old matches after editing its exclusions', async () => {
+  const commands: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.body) {
+      const command = JSON.parse(String(init.body));
+      commands.push(command.op);
+      expect(command.rule.keywords).toBe('цена');
+      expect(command.source).toBe('7');
+      return Response.json({
+        scanned: 2,
+        matched: 1,
+        overlapping: 0,
+        truncated: false,
+        examples: [{ id: 2, date: 100, text: 'Какая цена?', conflicts: [] }],
+      });
+    }
+    return Response.json(
+      url.includes('?')
+        ? { dialogs: [{ id: '7', kind: 'private', name: 'Bob' }] }
+        : { accounts: [{ telegramId: '1', name: 'Alice' }], rules: [], history: [] },
+    );
+  });
+  render(<Automations owner="me" />);
+  fireEvent.click(await screen.findByText('Создать сценарий'));
+  fireEvent.change(screen.getByLabelText('Ключевые фразы через запятую'), { target: { value: 'цена' } });
+  fireEvent.click(screen.getByText('Проверить на истории Telegram'));
+  fireEvent.click(screen.getByText('Где проверить правило'));
+  fireEvent.click(await screen.findByRole('button', { name: /Bob/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить историю' }));
+  await screen.findByText('Какая цена?');
+  fireEvent.change(screen.getByLabelText('Исключающие фразы через запятую'), { target: { value: 'какая' } });
+  expect(screen.queryByText('Какая цена?')).toBeNull();
+  expect(commands).toEqual(['history']);
+});

@@ -86,3 +86,17 @@
 .editor [data-status='unknown'] {
   color: var(--color-danger, #bb3944);
 }
+
+.messagePreview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.messagePreview blockquote {
+  margin: 0.25em 0;
+  padding-inline-start: 0.75em;
+  border-inline-start: 3px solid currentColor;
+}
+.spoiler {
+  background: currentColor;
+  border-radius: 0.2em;
+}

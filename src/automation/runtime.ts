@@ -1,9 +1,10 @@
-import { type TelegramClient, utils } from 'teleproto';
+import { Api, type TelegramClient, utils } from 'teleproto';
 import { NewMessage, type NewMessageEvent } from 'teleproto/events/NewMessage';
 
 import { db } from '@/auth/server/database';
 
-import { localTime, matches, renderText, type Rule } from './model';
+import { localTime, matches, formatMessage, type Rule } from './model';
+import { attachReminders } from './reminders';
 
 let initialized: ReturnType<typeof db> | undefined;
 export function store() {
@@ -11,7 +12,10 @@ export function store() {
   if (initialized === conn) return conn;
   conn.exec(`CREATE TABLE IF NOT EXISTS automations(id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,account TEXT NOT NULL,body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS automation_owner ON automations(owner,account);
- CREATE TABLE IF NOT EXISTS automation_runs(rule TEXT REFERENCES automations(id) ON DELETE CASCADE,event TEXT,action INTEGER,status TEXT,created INTEGER, PRIMARY KEY(rule,event,action));`);
+ CREATE TABLE IF NOT EXISTS automation_runs(rule TEXT REFERENCES automations(id) ON DELETE CASCADE,event TEXT,action INTEGER,status TEXT,created INTEGER, PRIMARY KEY(rule,event,action));
+ CREATE TABLE IF NOT EXISTS reminder_waits(rule TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,chat TEXT NOT NULL,slot INTEGER NOT NULL,message INTEGER NOT NULL,root INTEGER NOT NULL,due INTEGER NOT NULL,PRIMARY KEY(rule,chat,slot));
+ CREATE INDEX IF NOT EXISTS reminder_due ON reminder_waits(rule,due);
+ CREATE TRIGGER IF NOT EXISTS reset_reminders AFTER UPDATE OF body ON automations WHEN OLD.body <> NEW.body BEGIN DELETE FROM reminder_waits WHERE rule=NEW.id; END;`);
   initialized = conn;
   return conn;
 }
@@ -36,6 +40,26 @@ async function resolveDestination(client: TelegramClient, target: string) {
     throw Error('Destination unavailable');
   }
 }
+export function messageValues(
+  message: Api.Message,
+  id: string,
+  chat: Awaited<ReturnType<Api.Message['getChat']>>,
+  sender: Awaited<ReturnType<Api.Message['getSender']>>,
+) {
+  return {
+    'chat.title': chat ? utils.getDisplayName(chat) : id,
+    'sender.id': message.senderId?.toString() || '',
+    'sender.username': sender && 'username' in sender ? sender.username || '' : '',
+    'sender.first_name': sender && 'firstName' in sender ? sender.firstName || '' : '',
+    'sender.last_name': sender && 'lastName' in sender ? sender.lastName || '' : '',
+    'chat.id': id,
+    'chat.username': chat && 'username' in chat ? chat.username || '' : '',
+    'message.id': String(message.id),
+    'sender.name': sender ? utils.getDisplayName(sender) : message.senderId?.toString() || id,
+    'message.text': message.message || '',
+    'message.link': id.startsWith('-100') ? 'https://t.me/c/' + id.slice(4) + '/' + message.id : '',
+  };
+}
 export function attachAutomations(owner: string, account: string, client: TelegramClient, current: () => boolean) {
   async function run(
     rule: Rule & { id: string },
@@ -54,20 +78,33 @@ export function attachAutomations(owner: string, account: string, client: Telegr
       if (!claimed.changes) return;
       let success = false;
       try {
-        const text = renderText(action.text, values).slice(0, 4096);
-        if (action.kind === 'reply') await msg!.reply({ message: text, parseMode: false });
+        const { text, entities } = formatMessage(action.text, values);
+        const types = {
+          bold: Api.MessageEntityBold,
+          italic: Api.MessageEntityItalic,
+          underline: Api.MessageEntityUnderline,
+          strikethrough: Api.MessageEntityStrike,
+          spoiler: Api.MessageEntitySpoiler,
+          blockquote: Api.MessageEntityBlockquote,
+          code: Api.MessageEntityCode,
+        };
+        const message = {
+          message: text,
+          parseMode: false as const,
+          ...(entities.length && {
+            formattingEntities: entities.map(({ type, offset, length }) => new types[type]({ offset, length })),
+          }),
+        };
+        if (action.kind === 'reply') await msg!.reply(message);
         else if (action.kind === 'send')
-          await client.sendMessage(await resolveDestination(client, action.target), {
-            message: text,
-            parseMode: false,
-          });
+          await client.sendMessage(await resolveDestination(client, action.target), message);
         else {
           const token = process.env.TELEGRAM_BOT_TOKEN;
           if (!token) throw Error();
           const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: action.recipient || account, text }),
+            body: JSON.stringify({ chat_id: action.recipient || account, text, ...(entities.length && { entities }) }),
             signal: AbortSignal.timeout(15000),
           });
           if (!response.ok) throw Error();
@@ -110,15 +147,22 @@ export function attachAutomations(owner: string, account: string, client: Telegr
           id + ':' + e.message.id,
           {
             ...clock(r, new Date(e.message.date * 1000)),
-            'chat.title': chat ? utils.getDisplayName(chat) : id,
-            'sender.name': sender ? utils.getDisplayName(sender) : e.message.senderId?.toString() || id,
-            'message.text': text,
-            'message.link': id.startsWith('-100') ? 'https://t.me/c/' + id.slice(4) + '/' + e.message.id : '',
+            ...messageValues(e.message, id, chat, sender),
           },
           e,
         );
     },
     new NewMessage({ incoming: true }),
+  );
+  const checkReminders = attachReminders(
+    client,
+    owner,
+    account,
+    current,
+    store(),
+    () => rules(owner, account),
+    (id) => resolveDestination(client, id),
+    run,
   );
   const timer = setInterval(async () => {
     if (!current()) {
@@ -126,6 +170,7 @@ export function attachAutomations(owner: string, account: string, client: Telegr
       return;
     }
     if (!client.connected) return;
+    void checkReminders();
     const now = new Date();
     for (const r of rules(owner, account)) {
       if (!r.enabled || r.trigger !== 'schedule') continue;

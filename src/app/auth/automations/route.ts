@@ -6,7 +6,8 @@ import { z } from 'zod';
 
 import { authenticated, failure, json } from '@/auth/server/http';
 import { connectedAccount, status } from '@/auth/server/social';
-import { ruleSchema } from '@/automation/model';
+import { inspectHistory } from '@/automation/history';
+import { historyFilterSchema, ruleSchema } from '@/automation/model';
 import { rules, store } from '@/automation/runtime';
 
 async function validRecipients(client: TelegramClient, account: string, recipients: Set<string>) {
@@ -84,6 +85,18 @@ export async function GET(req: NextRequest) {
   return json({ rules: rules(auth.id), accounts, history });
 }
 const command = z.discriminatedUnion('op', [
+  z.object({
+    op: z.literal('history'),
+    owner: z.string(),
+    id: z.uuid().optional(),
+    rule: historyFilterSchema,
+    source: z
+      .string()
+      .regex(/^-?\d+$/)
+      .refine((v) => Number.isSafeInteger(Number(v))),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().positive(),
+  }),
   z.object({ op: z.literal('save'), owner: z.string(), id: z.uuid().optional(), rule: ruleSchema }),
   z.object({
     op: z.literal('recipientStatus'),
@@ -109,6 +122,27 @@ export async function POST(req: NextRequest) {
     return json(await recipientStatus(recipient));
   }
   if (cmd.owner !== auth.id) return failure('invalid');
+  if (cmd.op === 'history') {
+    if (cmd.end <= cmd.start || cmd.end - cmd.start > 8 * 86400 || cmd.end > Math.floor(Date.now() / 1000) + 60)
+      return failure('invalid');
+    const client = connectedAccount(auth.id, cmd.rule.account);
+    if (!client) return json({ error: 'offline' }, 503);
+    try {
+      return json(
+        await inspectHistory(
+          client,
+          cmd.rule,
+          cmd.source,
+          cmd.start,
+          cmd.end,
+          rules(auth.id, cmd.rule.account).filter((r) => r.id !== cmd.id),
+          req.signal,
+        ),
+      );
+    } catch {
+      return json({ error: 'history_unavailable' }, 502);
+    }
+  }
   const conn = store();
   if (cmd.op === 'pause') {
     conn

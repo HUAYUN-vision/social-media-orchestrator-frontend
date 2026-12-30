@@ -9,11 +9,12 @@ export const ruleSchema = z
     name: z.string().trim().min(1).max(100),
     account: z.string().regex(/^\d+$/),
     enabled: z.boolean(),
-    trigger: z.enum(['message', 'post', 'schedule']),
+    trigger: z.enum(['message', 'post', 'schedule', 'reminder']),
     scope: z.enum(['all', 'group', 'private', 'selected']),
     include: z.array(peer).max(1000),
     exclude: z.array(peer).max(1000),
     keywords: z.string().max(2000),
+    excludeKeywords: z.string().max(2000).optional(),
     whole: z.boolean(),
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     zone: z
@@ -28,6 +29,8 @@ export const ruleSchema = z
         }
       }),
     weekdays: z.boolean(),
+    delayMinutes: z.number().int().min(1).max(525600).optional(),
+    repeatMinutes: z.number().int().min(1).max(525600).optional(),
     actions: z
       .array(
         z.object({
@@ -41,6 +44,17 @@ export const ruleSchema = z
       .max(10),
   })
   .superRefine((rule, ctx) => {
+    if (rule.trigger === 'reminder') {
+      for (const field of ['delayMinutes', 'repeatMinutes'] as const) {
+        if (!rule[field]) ctx.addIssue({ code: 'custom', path: [field], message: 'Enter minutes' });
+      }
+      if (!['private', 'selected'].includes(rule.scope))
+        ctx.addIssue({ code: 'custom', path: ['scope'], message: 'Select reminder source' });
+      if (rule.scope === 'selected' && rule.include.some((id) => Number(id) >= -1000000000000))
+        ctx.addIssue({ code: 'custom', path: ['include'], message: 'Select channels' });
+      if (rule.actions.some((a) => a.kind !== 'notify'))
+        ctx.addIssue({ code: 'custom', path: ['actions'], message: 'Choose bot notifications' });
+    }
     if (rule.trigger !== 'schedule' && rule.scope === 'selected' && !rule.include.length)
       ctx.addIssue({ code: 'custom', path: ['include'], message: 'Select a conversation' });
     rule.actions.forEach((action, index) => {
@@ -52,27 +66,55 @@ export const ruleSchema = z
   });
 export type Rule = z.infer<typeof ruleSchema>;
 export type Dialog = { id: string; name: string; photo?: string; bot?: boolean; kind: 'private' | 'group' | 'post' };
-export function matches(r: Rule, kind: Dialog['kind'], id: string, text: string) {
-  if (r.trigger === 'schedule' || (r.trigger === 'post') !== (kind === 'post') || r.exclude.includes(id)) return false;
+export const historyFilterSchema = z.object({
+  account: ruleSchema.shape.account,
+  zone: ruleSchema.shape.zone,
+  trigger: ruleSchema.shape.trigger.exclude(['schedule']),
+  scope: ruleSchema.shape.scope,
+  include: ruleSchema.shape.include,
+  exclude: ruleSchema.shape.exclude,
+  keywords: ruleSchema.shape.keywords,
+  excludeKeywords: ruleSchema.shape.excludeKeywords,
+  whole: ruleSchema.shape.whole,
+});
+type Filters = Pick<Rule, 'trigger' | 'scope' | 'include' | 'exclude' | 'keywords' | 'excludeKeywords' | 'whole'>;
+export function matches(r: Filters, kind: Dialog['kind'], id: string, text: string) {
+  if (
+    r.trigger === 'reminder' ||
+    r.trigger === 'schedule' ||
+    (r.trigger === 'post') !== (kind === 'post') ||
+    r.exclude.includes(id)
+  )
+    return false;
   if (r.scope === 'selected' && !r.include.includes(id)) return false;
   if (r.trigger === 'message' && (r.scope === 'private' || r.scope === 'group') && kind !== r.scope) return false;
-  const words = r.keywords
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  const message = text.toLowerCase();
-  return (
-    !words.length ||
-    words.some((w) =>
-      r.whole
-        ? new RegExp(
-            '(?<![\\p{L}\\p{N}_])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])',
-            'u',
-          ).test(message)
-        : message.includes(w),
-    )
-  );
+  return matchesKeywords(r, text);
 }
+export function matchesKeywords(r: Pick<Rule, 'keywords' | 'excludeKeywords' | 'whole'>, text: string) {
+  const message = text.toLowerCase();
+  const split = (value: string) =>
+    value
+      .toLowerCase()
+      .split(',')
+      .map((w) => w.trim())
+      .filter(Boolean);
+  const contains = (w: string) =>
+    r.whole
+      ? new RegExp('(?<![\\p{L}\\p{N}_])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'u').test(
+          message,
+        )
+      : message.includes(w);
+  const required = split(r.keywords);
+  return !split(r.excludeKeywords ?? '').some(contains) && (!required.length || required.some(contains));
+}
+export type HistoryResult = {
+  overlapping: number;
+  scanned: number;
+  matched: number;
+  truncated: boolean;
+  examples: { id: number; date: number; text: string; values?: Record<string, string>; conflicts: string[] }[];
+};
+
 function clockFormatter(zone: string) {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: zone,
@@ -95,6 +137,51 @@ export function localTime(date: Date, zone: string, formatter = clockFormatter(z
 }
 export function renderText(text: string, values: Record<string, string>) {
   return text.replace(/\[([^\]]+)\]/g, (token, key: string) => (Object.hasOwn(values, key) ? values[key]! : token));
+}
+
+const formats = {
+  b: 'bold',
+  i: 'italic',
+  u: 'underline',
+  s: 'strikethrough',
+  'tg-spoiler': 'spoiler',
+  blockquote: 'blockquote',
+  code: 'code',
+} as const;
+type Format = (typeof formats)[keyof typeof formats];
+
+export function formatMessage(template: string, values: Record<string, string>) {
+  const tokens = template.split(/(<\/?(?:b|i|u|s|tg-spoiler|blockquote|code)>)/g);
+  const stack: number[] = [];
+  const pairs = new Map<number, number>();
+  for (let i = 1; i < tokens.length; i += 2) {
+    const tag = tokens[i]!;
+    if (!tag.startsWith('</')) stack.push(i);
+    else {
+      const start = stack.at(-1);
+      if (start !== undefined && tokens[start] === '<' + tag.slice(2)) {
+        pairs.set(start, i);
+        pairs.set(i, start);
+        stack.pop();
+      }
+    }
+  }
+  let text = '';
+  const offsets = new Map<number, number>();
+  const entities: { type: Format; offset: number; length: number }[] = [];
+  tokens.forEach((token, i) => {
+    const partner = pairs.get(i);
+    if (partner === undefined) text += renderText(token, values).slice(0, 4096 - text.length);
+    else if (partner > i) offsets.set(i, text.length);
+    else {
+      const offset = offsets.get(partner)!;
+      const length = text.length - offset;
+      const tag = tokens[partner]!.slice(1, -1) as keyof typeof formats;
+      if (length) entities.push({ type: formats[tag], offset, length });
+    }
+  });
+  entities.reverse().sort((a, b) => a.offset - b.offset || b.length - a.length);
+  return { text, entities };
 }
 
 export function nextScheduledTime(after: Date, time: string, zone: string, weekdays: boolean) {
