@@ -154,11 +154,17 @@ describe('Security', () => {
 
     renderAccount('security');
 
+    const toggle = await screen.findByRole('button', { name: 'Когда запрашивать код' });
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(toggle);
     const login = await screen.findByRole('switch', { name: 'Новый вход на устройстве' });
     expect(login).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('switch', { name: 'Удаление сессии с другого устройства' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Изменение этих пунктов' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Добавление или удаление способа входа' })).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(toggle);
     fireEvent.click(login);
     expect(await screen.findByRole('dialog')).toHaveTextContent('Новый вход на устройстве');
     fireEvent.change(screen.getByLabelText('Код из приложения'), { target: { value: '123456' } });
@@ -191,6 +197,7 @@ describe('Security', () => {
 
     renderAccount('security');
     expect(await screen.findAllByRole('button', { name: 'Отвязать' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Когда запрашивать код' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Новый вход на устройстве' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();

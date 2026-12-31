@@ -1,4 +1,4 @@
-import { Check, KeyRound, Laptop, RefreshCw, Smartphone } from 'lucide-react';
+import { Check, ChevronDown, KeyRound, Laptop, RefreshCw, Smartphone } from 'lucide-react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
@@ -68,6 +68,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
   const { providers: available, logout, refresh, offline } = useSession();
   const { account, syncing, failed, refresh: reload, save } = useAccount();
   const [prompt, setPrompt] = useState<Prompt>();
+  const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showLoadError, setShowLoadError] = useState(true);
   const hideLoadError = useCallback(() => setShowLoadError(false), []);
@@ -218,30 +219,39 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
             </div>
             {factor && (
               <div className={styles.asks}>
-                <div>
-                  <h3>{t('asks')}</h3>
+                <button
+                  type="button"
+                  className={styles.disclosure}
+                  aria-expanded={expanded}
+                  aria-controls="prompt-points"
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {t('asks')}
+                  <ChevronDown size={18} aria-hidden="true" />
+                </button>
+                <div id="prompt-points" hidden={!expanded}>
                   <p>{t('asksHint')}</p>
-                </div>
-                {promptPoints.map((point) => {
-                  const on = accountPrompts(account).includes(point);
-                  return (
-                    <div key={point} className={styles.row}>
-                      <div className={styles.detail}>
-                        <strong>{t(`ask.${point}`)}</strong>
-                        <p>{t(`ask.${point}Hint`)}</p>
+                  {promptPoints.map((point) => {
+                    const on = accountPrompts(account).includes(point);
+                    return (
+                      <div key={point} className={styles.row}>
+                        <div className={styles.detail}>
+                          <strong>{t(`ask.${point}`)}</strong>
+                          <p>{t(`ask.${point}Hint`)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          className={styles.switch}
+                          aria-checked={on}
+                          aria-label={t(`ask.${point}`)}
+                          disabled={busy || offline}
+                          onClick={() => changePrompt(point, !on)}
+                        />
                       </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        className={styles.switch}
-                        aria-checked={on}
-                        aria-label={t(`ask.${point}`)}
-                        disabled={busy || offline}
-                        onClick={() => changePrompt(point, !on)}
-                      />
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </section>
