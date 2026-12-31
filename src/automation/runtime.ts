@@ -3,6 +3,7 @@ import { NewMessage, type NewMessageEvent } from 'teleproto/events/NewMessage';
 
 import { db } from '@/auth/server/database';
 
+import { initLists, publishFromLists } from './content-lists';
 import { messageAuthor, localTime, matches, formatMessage, type Rule } from './model';
 import { attachReminders } from './reminders';
 
@@ -16,6 +17,7 @@ export function store() {
  CREATE TABLE IF NOT EXISTS reminder_waits(rule TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,chat TEXT NOT NULL,slot INTEGER NOT NULL,message INTEGER NOT NULL,root INTEGER NOT NULL,due INTEGER NOT NULL,PRIMARY KEY(rule,chat,slot));
  CREATE INDEX IF NOT EXISTS reminder_due ON reminder_waits(rule,due);
  CREATE TRIGGER IF NOT EXISTS reset_reminders AFTER UPDATE OF body ON automations WHEN OLD.body <> NEW.body BEGIN DELETE FROM reminder_waits WHERE rule=NEW.id; END;`);
+  initLists(conn);
   initialized = conn;
   return conn;
 }
@@ -79,55 +81,72 @@ export function attachAutomations(owner: string, account: string, client: Telegr
       if (!claimed.changes) return;
       let success = false;
       try {
-        const { text, entities } = formatMessage(action.text, values);
-        const types = {
-          bold: Api.MessageEntityBold,
-          italic: Api.MessageEntityItalic,
-          underline: Api.MessageEntityUnderline,
-          strikethrough: Api.MessageEntityStrike,
-          spoiler: Api.MessageEntitySpoiler,
-          blockquote: Api.MessageEntityBlockquote,
-          code: Api.MessageEntityCode,
-        };
-        const formattingEntities = entities.map((entity) =>
-          entity.type === 'text_link'
-            ? new Api.MessageEntityTextUrl({ offset: entity.offset, length: entity.length, url: entity.url })
-            : new types[entity.type]({ offset: entity.offset, length: entity.length }),
-        );
-        const message = {
-          message: text,
-          parseMode: false as const,
-          ...(formattingEntities.length && { formattingEntities }),
-        };
-        if (action.kind === 'reply') await eventMessage!.reply(message);
-        else if (action.kind === 'send' && action.target === messageAuthor) {
-          const peer = await source?.getInputSender();
-          if (!(peer instanceof Api.InputPeerUser || peer instanceof Api.InputPeerUserFromMessage))
-            throw Error('Message author unavailable');
-          await client.sendMessage(peer, message);
-        } else if (action.kind === 'send')
-          await client.sendMessage(await resolveDestination(client, action.target), message);
-        else {
-          const token = process.env.TELEGRAM_BOT_TOKEN;
-          if (!token) throw Error();
-          const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              chat_id: action.recipient || account,
-              text,
-              ...(entities.length && {
-                entities: entities.map((entity) =>
-                  entity.type === 'text_link'
-                    ? { type: entity.type, offset: entity.offset, length: entity.length, url: entity.url }
-                    : { type: entity.type, offset: entity.offset, length: entity.length },
-                ),
-              }),
-            }),
-            signal: AbortSignal.timeout(15000),
-          });
-          if (!response.ok) throw Error();
-        }
+        await publishFromLists(conn, owner, action.text, action.listMode === 'remove', async (listValues, file) => {
+          const { text, entities } = formatMessage(action.text, { ...values, ...listValues });
+          if (file && text.length > 1024) throw Error('Caption too long');
+          const types = {
+            bold: Api.MessageEntityBold,
+            italic: Api.MessageEntityItalic,
+            underline: Api.MessageEntityUnderline,
+            strikethrough: Api.MessageEntityStrike,
+            spoiler: Api.MessageEntitySpoiler,
+            blockquote: Api.MessageEntityBlockquote,
+            code: Api.MessageEntityCode,
+          };
+          const formattingEntities = entities.map((entity) =>
+            entity.type === 'text_link'
+              ? new Api.MessageEntityTextUrl({ offset: entity.offset, length: entity.length, url: entity.url })
+              : new types[entity.type]({ offset: entity.offset, length: entity.length }),
+          );
+          const message = {
+            message: text,
+            ...(file && { file }),
+            parseMode: false as const,
+            ...(formattingEntities.length && { formattingEntities }),
+          };
+          if (action.kind === 'reply') await eventMessage!.reply(message);
+          else if (action.kind === 'send' && action.target === messageAuthor) {
+            const peer = await source?.getInputSender();
+            if (!(peer instanceof Api.InputPeerUser || peer instanceof Api.InputPeerUserFromMessage))
+              throw Error('Message author unavailable');
+            await client.sendMessage(peer, message);
+          } else if (action.kind === 'send')
+            await client.sendMessage(await resolveDestination(client, action.target), message);
+          else {
+            const token = process.env.TELEGRAM_BOT_TOKEN;
+            if (!token) throw Error();
+            let form: FormData | undefined;
+            if (file) {
+              form = new FormData();
+              form.set('chat_id', action.recipient || account);
+              form.set('document', new Blob([new Uint8Array(file)]), file.name);
+              form.set('caption', text);
+              form.set('caption_entities', JSON.stringify(entities));
+            }
+            const response = await fetch(
+              'https://api.telegram.org/bot' + token + (file ? '/sendDocument' : '/sendMessage'),
+              {
+                method: 'POST',
+                headers: form ? undefined : { 'Content-Type': 'application/json' },
+                body:
+                  form ??
+                  JSON.stringify({
+                    chat_id: action.recipient || account,
+                    text,
+                    ...(entities.length && {
+                      entities: entities.map((entity) =>
+                        entity.type === 'text_link'
+                          ? { type: entity.type, offset: entity.offset, length: entity.length, url: entity.url }
+                          : { type: entity.type, offset: entity.offset, length: entity.length },
+                      ),
+                    }),
+                  }),
+                signal: AbortSignal.timeout(15000),
+              },
+            );
+            if (!response.ok) throw Error();
+          }
+        });
         success = true;
       } catch {
         success = false;

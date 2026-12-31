@@ -174,5 +174,19 @@
     "active": "Connected",
     "remove": "Remove from app",
     "connect": "Connect Instagram"
+  },
+  "YouTube": {
+    "how": "How to connect",
+    "login": "Choose the Google account that owns your YouTube channel.",
+    "allow": "Allow access to view your channel. Its name will appear here once connected.",
+    "connected": "YouTube connected.",
+    "cancelled": "Connection cancelled.",
+    "failed": "Could not complete the action. Try again and grant the requested permissions.",
+    "loadError": "Could not load connections.",
+    "retry": "Retry",
+    "unavailable": "An administrator needs to configure YouTube for this app.",
+    "active": "Connected",
+    "remove": "Remove from app",
+    "connect": "Connect YouTube"
   }
 }

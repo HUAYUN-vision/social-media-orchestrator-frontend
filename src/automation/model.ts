@@ -37,6 +37,7 @@ export const ruleSchema = z
       .array(
         z.object({
           kind: z.enum(['reply', 'notify', 'send']),
+          listMode: z.enum(['cycle', 'remove']).optional(),
           recipient: peer.refine((v) => /^[1-9]\d*$/.test(v)).optional(),
           target: z.string().max(40),
           text: z.string().trim().min(1).max(4096),

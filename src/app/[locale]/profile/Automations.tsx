@@ -75,6 +75,7 @@ function MessagePreview({ template, values }: { template: string; values: Record
 
 type Saved = Rule & { id: string };
 type Data = {
+  lists?: string[];
   rules: Saved[];
   accounts: { telegramId: string; name: string }[];
   history: { id: string; action: number; status: string; created: number }[];
@@ -1104,6 +1105,49 @@ export function Automations({ owner }: { owner: string }) {
                       recipient={a.recipient || rule.account}
                     />
                   </>
+                )}
+                <details>
+                  <summary>{t('Подставить запись из списка', 'Insert a list entry')}</summary>
+                  <p>
+                    {t(
+                      "Создайте список на главной странице автоматизаций. Введите [list('cities')] или выберите имя ниже. Один файл на сообщение, подпись до 1024 символов.",
+                      "Create lists on the automations overview. Type [list('cities')] or choose a name below. Use one attachment per message and captions up to 1024 characters.",
+                    )}
+                  </p>
+                  <PageLink href="/profile/automations">{t('Управление списками', 'Manage lists')}</PageLink>
+                  <div className={styles.actions}>
+                    {data?.lists?.map((name) => (
+                      <button
+                        type="button"
+                        key={name}
+                        onClick={(e) =>
+                          insert(e.currentTarget.closest('fieldset')!.querySelector('textarea')!, `[list('${name}')]`)
+                        }
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+                {a.text.includes('[list(') && (
+                  <label>
+                    {t('После успешной отправки', 'After successful delivery')}
+                    <select
+                      value={a.listMode ?? 'cycle'}
+                      onChange={(e) => change({ listMode: e.target.value as 'cycle' | 'remove' })}
+                    >
+                      <option value="cycle">
+                        {t('Переместить запись в конец (по кругу)', 'Move entry to the end (cycle)')}
+                      </option>
+                      <option value="remove">
+                        {t('Удалить запись из общего списка', 'Remove entry from the shared list')}
+                      </option>
+                    </select>
+                    {t(
+                      'Если список пуст, отправка пропускается и в истории появляется ошибка.',
+                      'If a list is empty, delivery is skipped and an error appears in history.',
+                    )}
+                  </label>
                 )}
                 <label>
                   {t('Текст сообщения', 'Message text')}

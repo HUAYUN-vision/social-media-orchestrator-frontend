@@ -6,13 +6,15 @@ import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
 import styles from './account.module.css';
 import { useProtectedRequest } from './useProtectedRequest';
 
-type Account = { id: string; username: string; expired: boolean };
+type Account = { id: string; username: string; expired?: boolean };
 type Status = { id: string; configured: boolean; accounts: Account[] };
 type Notice = 'connected' | 'cancelled' | 'failed';
 
-export function Instagram({ id }: { id: string }) {
+export function SocialConnection({ id, network }: { id: string; network: 'instagram' | 'youtube' }) {
   const { protectedRequest, codeDialog } = useProtectedRequest();
-  const t = useTranslations('Instagram');
+  const title = network === 'instagram' ? 'Instagram' : 'YouTube';
+  const t = useTranslations(title);
+  const endpoint = '/auth/' + network;
   const locale = useLocale();
   const [status, setStatus] = useState<Status>();
   const [busy, setBusy] = useState(false);
@@ -21,7 +23,7 @@ export function Instagram({ id }: { id: string }) {
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const response = await fetch('/auth/instagram', { cache: 'no-store', signal });
+        const response = await fetch(endpoint, { cache: 'no-store', signal });
         if (!response.ok) throw Error();
         const data: Status = await response.json();
         if (data.id !== id) throw Error();
@@ -33,17 +35,17 @@ export function Instagram({ id }: { id: string }) {
         if (!signal?.aborted) setLoadError(true);
       }
     },
-    [id],
+    [id, endpoint],
   );
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void load(controller.signal);
       const url = new URL(location.href);
-      const result = url.searchParams.get('instagram');
+      const result = url.searchParams.get(network);
       if (result === 'failed' || result === 'cancelled' || result === 'connected') {
         setNotice(result);
-        url.searchParams.delete('instagram');
+        url.searchParams.delete(network);
         history.replaceState(history.state, '', url);
       }
     }, 0);
@@ -51,12 +53,12 @@ export function Instagram({ id }: { id: string }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [load]);
+  }, [load, network]);
   async function submit(action: 'connect' | 'remove', account?: string) {
     setBusy(true);
     setNotice(undefined);
     try {
-      const response = await protectedRequest('/auth/instagram', {
+      const response = await protectedRequest(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, action, account, locale }),
@@ -81,15 +83,15 @@ export function Instagram({ id }: { id: string }) {
     <section className={styles.card}>
       {codeDialog}
       <div className={styles.row}>
-        <NetworkAvatar network="instagram" />
+        <NetworkAvatar network={network} />
         <div className={styles.detail}>
-          <h2>Instagram</h2>
+          <h2>{title}</h2>
         </div>
       </div>
       <div>
         <h3>{t('how')}</h3>
         <ol className={styles.instructions}>
-          <li>{t('switch')}</li>
+          {network === 'instagram' && <li>{t('switch')}</li>}
           <li>{t('login')}</li>
           <li>{t('allow')}</li>
         </ol>
@@ -107,7 +109,10 @@ export function Instagram({ id }: { id: string }) {
       {status?.accounts.map((account) => (
         <div key={account.id} className={styles.row}>
           <div className={styles.detail}>
-            <strong>@{account.username}</strong>
+            <strong>
+              {network === 'instagram' && '@'}
+              {account.username}
+            </strong>
             <p>{account.expired ? t('expired') : t('active')}</p>
           </div>
           <button className={styles.button} disabled={busy} onClick={() => void submit('remove', account.id)}>

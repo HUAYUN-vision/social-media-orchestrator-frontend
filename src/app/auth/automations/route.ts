@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { requireActionCode } from '@/auth/server/action-code';
 import { authenticated, failure, json } from '@/auth/server/http';
 import { connectedAccount, status } from '@/auth/server/social';
+import { listNames } from '@/automation/content-lists';
 import { inspectHistory } from '@/automation/history';
 import { historyFilterSchema, ruleSchema } from '@/automation/model';
 import { rules, store } from '@/automation/runtime';
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
       'SELECT r.action,r.status,r.created,a.id FROM automation_runs r JOIN automations a ON a.id=r.rule WHERE a.owner=? ORDER BY r.created DESC LIMIT 20',
     )
     .all(auth.id);
-  return json({ rules: rules(auth.id), accounts, history });
+  return json({ rules: rules(auth.id), accounts, history, lists: listNames(store(), auth.id) });
 }
 const command = z.discriminatedUnion('op', [
   z.object({
