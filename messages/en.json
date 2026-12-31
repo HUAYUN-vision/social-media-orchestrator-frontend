@@ -178,7 +178,8 @@
   "YouTube": {
     "how": "How to connect",
     "login": "Choose the Google account that owns your YouTube channel.",
-    "allow": "Allow access to view your channel. Its name will appear here once connected.",
+    "allow": "Grant the app access to manage videos and comments on your channel.",
+    "needsConsent": "Read-only access. To authorize automations, select Connect YouTube and choose this channel again.",
     "connected": "YouTube connected.",
     "cancelled": "Connection cancelled.",
     "failed": "Could not complete the action. Try again and grant the requested permissions.",

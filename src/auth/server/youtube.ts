@@ -6,7 +6,7 @@ import { credentials } from './config';
 import { db, digest } from './database';
 import { encrypt } from './secret-box';
 
-const scope = 'https://www.googleapis.com/auth/youtube.readonly';
+const scope = 'https://www.googleapis.com/auth/youtube.force-ssl';
 const callback = '/auth/youtube/callback';
 
 export function youtubeConfig() {
@@ -15,23 +15,19 @@ export function youtubeConfig() {
   return client && key.length === 32 ? { ...client, key } : null;
 }
 
-function accounts() {
-  const connection = db();
-  connection.exec(`CREATE TABLE IF NOT EXISTS youtube_accounts (
-    owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, youtube_id TEXT NOT NULL,
-    username TEXT NOT NULL, refresh_token BLOB NOT NULL,
-    PRIMARY KEY(owner, youtube_id))`);
-  return connection;
-}
-
 export function youtubeAccounts(owner: string) {
-  return accounts()
-    .prepare('SELECT youtube_id AS id, username FROM youtube_accounts WHERE owner = ? ORDER BY username')
-    .all(owner);
+  return db()
+    .prepare('SELECT youtube_id AS id, username, granted_scope FROM youtube_accounts WHERE owner = ? ORDER BY username')
+    .all(owner)
+    .map(({ id, username, granted_scope }) => ({
+      id: String(id),
+      username: String(username),
+      needsConsent: !String(granted_scope).split(' ').includes(scope),
+    }));
 }
 
 export function forgetYouTube(owner: string, id: string) {
-  accounts().prepare('DELETE FROM youtube_accounts WHERE owner = ? AND youtube_id = ?').run(owner, id);
+  db().prepare('DELETE FROM youtube_accounts WHERE owner = ? AND youtube_id = ?').run(owner, id);
 }
 
 export function authorizeYouTube(session: string, locale: string, origin: string, id: string) {
@@ -106,10 +102,16 @@ export async function connectYouTube(owner: string, origin: string, code: string
     );
   const channel = channels.items[0];
   if (!channel) throw Error('No YouTube channel');
-  accounts()
+  db()
     .prepare(
-      `INSERT INTO youtube_accounts(owner,youtube_id,username,refresh_token) VALUES (?,?,?,?)
-    ON CONFLICT(owner,youtube_id) DO UPDATE SET username=excluded.username,refresh_token=excluded.refresh_token`,
+      `INSERT INTO youtube_accounts(owner,youtube_id,username,refresh_token,granted_scope) VALUES (?,?,?,?,?)
+    ON CONFLICT(owner,youtube_id) DO UPDATE SET username=excluded.username,refresh_token=excluded.refresh_token, granted_scope=excluded.granted_scope`,
     )
-    .run(owner, channel.id, channel.snippet.title, encrypt(token.refresh_token, config.key, owner + ':' + channel.id));
+    .run(
+      owner,
+      channel.id,
+      channel.snippet.title,
+      encrypt(token.refresh_token, config.key, owner + ':' + channel.id),
+      token.scope,
+    );
 }

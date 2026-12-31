@@ -86,6 +86,16 @@ export function db() {
         PRAGMA user_version = 3;
       `);
     }
+    if (Number(connection.prepare('PRAGMA user_version').get()?.user_version) === 3) {
+      connection.exec(`
+        CREATE TABLE IF NOT EXISTS youtube_accounts (
+          owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, youtube_id TEXT NOT NULL,
+          username TEXT NOT NULL, refresh_token BLOB NOT NULL, PRIMARY KEY(owner, youtube_id)
+        );
+        ALTER TABLE youtube_accounts ADD COLUMN granted_scope TEXT NOT NULL DEFAULT '';
+        PRAGMA user_version = 4;
+      `);
+    }
     connection.exec('COMMIT');
     database = connection;
     return connection;

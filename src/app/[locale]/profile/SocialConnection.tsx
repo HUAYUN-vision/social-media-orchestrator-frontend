@@ -6,7 +6,7 @@ import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
 import styles from './account.module.css';
 import { useProtectedRequest } from './useProtectedRequest';
 
-type Account = { id: string; username: string; expired?: boolean };
+type Account = { id: string; username: string; expired?: boolean; needsConsent?: boolean };
 type Status = { id: string; configured: boolean; accounts: Account[] };
 type Notice = 'connected' | 'cancelled' | 'failed';
 
@@ -113,7 +113,7 @@ export function SocialConnection({ id, network }: { id: string; network: 'instag
               {network === 'instagram' && '@'}
               {account.username}
             </strong>
-            <p>{account.expired ? t('expired') : t('active')}</p>
+            <p>{account.needsConsent ? t('needsConsent') : account.expired ? t('expired') : t('active')}</p>
           </div>
           <button className={styles.button} disabled={busy} onClick={() => void submit('remove', account.id)}>
             {t('remove')}

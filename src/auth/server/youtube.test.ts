@@ -23,6 +23,7 @@ it('links the selected channel to the session owner and keeps its offline creden
   const origin = 'https://app.example';
   const url = new URL(authorizeYouTube(session, 'ru', origin, 'client'));
   expect(url.searchParams.get('redirect_uri')).toBe(origin + '/auth/youtube/callback');
+  expect(url.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/youtube.force-ssl');
   const state = url.searchParams.get('state')!;
   expect(consumeYouTubeState('other', state)).toBeNull();
   expect(consumeYouTubeState(session, state)).toBe('ru');
@@ -39,7 +40,11 @@ it('links the selected channel to the session owner and keeps its offline creden
     .mockResolvedValueOnce(Response.json({ items: [{ id: 'channel', snippet: { title: 'Creator' } }] }));
   await connectYouTube(login.id, origin, 'code');
   forgetYouTube('other', 'channel');
-  expect(youtubeAccounts(login.id)).toEqual([{ id: 'channel', username: 'Creator' }]);
+  expect(youtubeAccounts(login.id)).toEqual([{ id: 'channel', username: 'Creator', needsConsent: false }]);
+  fetcher.mockResolvedValueOnce(Response.json({ ...token, scope: 'https://www.googleapis.com/auth/youtube.readonly' }));
+  await expect(connectYouTube(login.id, origin, 'code')).rejects.toThrow('Missing permission');
+  db().prepare("UPDATE youtube_accounts SET granted_scope='' WHERE owner=?").run(login.id);
+  expect(youtubeAccounts(login.id)[0]?.needsConsent).toBe(true);
   const row = db().prepare('SELECT refresh_token FROM youtube_accounts WHERE owner = ?').get(login.id)!;
   expect(decrypt(Buffer.from(row.refresh_token as Uint8Array), key, login.id + ':channel')).toBe('offline');
   forgetYouTube(login.id, 'channel');
