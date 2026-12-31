@@ -4,7 +4,7 @@ import { Api, type TelegramClient, utils } from 'teleproto';
 import type { NewMessageEvent } from 'teleproto/events/NewMessage';
 import { expect, it, vi } from 'vitest';
 
-import type { Rule } from './model';
+import { messageAuthor, type Rule } from './model';
 import { attachAutomations, store } from './runtime';
 
 it('executes each action once on concurrent updates and schedule ticks', async () => {
@@ -32,6 +32,7 @@ it('executes each action once on concurrent updates and schedule ticks', async (
       weekdays: true,
       actions: [
         { kind: 'reply', text: '[message.text]', target: '' },
+        { kind: 'send', text: 'private', target: messageAuthor },
         { kind: 'notify', text: 'chosen', target: '', recipient: '42' },
         { kind: 'notify', text: 'legacy', target: '99' },
       ],
@@ -59,23 +60,104 @@ it('executes each action once on concurrent updates and schedule ticks', async (
     );
     const listener = addEventHandler.mock.calls[0]![0] as (e: NewMessageEvent) => Promise<void>;
     const reply = vi.fn();
+    const author = new Api.InputPeerUser({ userId: bigInt(42), accessHash: bigInt(7) });
     const event = {
       chatId: -2,
       getChat: async () => undefined,
-      message: { id: 5, date: 1, message: 'Hi!', getSender: async () => undefined },
+      message: {
+        id: 5,
+        date: 1,
+        message: 'Hi!',
+        reply,
+        getInputSender: async () => author,
+        getSender: async () => undefined,
+      },
       reply,
     } as unknown as NewMessageEvent;
     await Promise.all([listener(event), listener(event)]);
     await vi.advanceTimersByTimeAsync(20000);
     expect(reply).toHaveBeenCalledExactlyOnceWith({ message: 'Hi!', parseMode: false });
-    expect(sendMessage).toHaveBeenCalledExactlyOnceWith('peer', { message: '2026-01-05', parseMode: false });
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(sendMessage).toHaveBeenCalledWith(author, { message: 'private', parseMode: false });
+    expect(sendMessage).toHaveBeenCalledWith('peer', { message: '2026-01-05', parseMode: false });
     expect(bot.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
       { chat_id: '42', text: 'chosen' },
       { chat_id: '1', text: 'legacy' },
     ]);
-    expect(db.prepare("SELECT count(*) AS n FROM automation_runs WHERE status='ok'").get()?.n).toBe(4);
+    expect(db.prepare("SELECT count(*) AS n FROM automation_runs WHERE status='ok'").get()?.n).toBe(5);
   } finally {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('sends a username as a profile link', async () => {
+  vi.stubEnv('AUTH_DB_PATH', ':memory:');
+  vi.stubEnv('TELEGRAM_BOT_TOKEN', '123:token');
+  const bot = vi.fn().mockResolvedValue({ ok: true });
+  vi.stubGlobal('fetch', bot);
+  try {
+    const db = store();
+    db.prepare('INSERT INTO users(id,provider,subject,name) VALUES(?,?,?,?)').run(
+      'link-owner',
+      'google',
+      'link',
+      'User',
+    );
+    const rule: Rule = {
+      name: 'link',
+      enabled: true,
+      account: '1',
+      trigger: 'message',
+      scope: 'all',
+      include: [],
+      exclude: [],
+      keywords: '',
+      whole: false,
+      time: '09:00',
+      zone: 'UTC',
+      weekdays: false,
+      actions: [
+        { kind: 'reply', text: '[sender.username]', target: '' },
+        { kind: 'notify', text: 'hi [sender.username]', target: '', recipient: '42' },
+      ],
+    };
+    db.prepare('INSERT INTO automations VALUES(?,?,?,?)').run('link-rule', 'link-owner', '1', JSON.stringify(rule));
+    const addEventHandler = vi.fn();
+    const reply = vi.fn();
+    attachAutomations(
+      'link-owner',
+      '1',
+      { connected: true, addEventHandler, sendMessage: vi.fn() } as unknown as TelegramClient,
+      () => true,
+    );
+    const listener = addEventHandler.mock.calls[0]![0] as (e: NewMessageEvent) => Promise<void>;
+    await listener({
+      chatId: -2,
+      isPrivate: false,
+      getChat: async () => undefined,
+      reply,
+      message: {
+        id: 7,
+        date: 1,
+        message: 'hi',
+        getSender: async () => ({ username: 'hexxayout' }),
+      },
+    } as unknown as NewMessageEvent);
+    const sent = reply.mock.calls[0]![0] as {
+      message: string;
+      formattingEntities: Api.MessageEntityTextUrl[];
+    };
+    expect(sent.message).toBe('@hexxayout');
+    expect(sent.formattingEntities[0]).toBeInstanceOf(Api.MessageEntityTextUrl);
+    expect(sent.formattingEntities[0]).toMatchObject({ offset: 0, length: 10, url: 'https://t.me/hexxayout' });
+    expect(JSON.parse(bot.mock.calls[0]![1].body)).toEqual({
+      chat_id: '42',
+      text: 'hi @hexxayout',
+      entities: [{ type: 'text_link', offset: 3, length: 10, url: 'https://t.me/hexxayout' }],
+    });
+  } finally {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   }

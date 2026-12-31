@@ -26,7 +26,7 @@ export function attachReminders(
   conn: ReturnType<typeof db>,
   getRules: () => SavedRule[],
   resolvePeer: (id: string) => ReturnType<TelegramClient['getInputEntity']>,
-  notify: (rule: SavedRule, event: string, values: Record<string, string>) => Promise<void>,
+  notify: (rule: SavedRule, event: string, values: Record<string, string>, source: Api.Message) => Promise<void>,
 ) {
   const enqueue = conn.prepare(`
     INSERT INTO reminder_waits(rule, chat, slot, message, root, due)
@@ -187,7 +187,7 @@ export function attachReminders(
               'now()': time.time,
             };
             if (current() && advance.run(Date.now() + rule.repeatMinutes! * 60000, ...key).changes)
-              await notify(rule, 'reminder:' + chat + ':' + id + ':' + row.due, values);
+              await notify(rule, 'reminder:' + chat + ':' + id + ':' + row.due, values, message);
           } catch {
             // Telegram may be temporarily offline. Recheck before attempting delivery.
             advance.run(Date.now() + 60000, ...key);

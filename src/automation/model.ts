@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const messageAuthor = 'message-author';
+
 const peer = z
   .string()
   .regex(/^-?\d+$/)
@@ -52,8 +54,8 @@ export const ruleSchema = z
         ctx.addIssue({ code: 'custom', path: ['scope'], message: 'Select reminder source' });
       if (rule.scope === 'selected' && rule.include.some((id) => Number(id) >= -1000000000000))
         ctx.addIssue({ code: 'custom', path: ['include'], message: 'Select channels' });
-      if (rule.actions.some((a) => a.kind !== 'notify'))
-        ctx.addIssue({ code: 'custom', path: ['actions'], message: 'Choose bot notifications' });
+      if (rule.actions.some((a) => a.kind === 'reply'))
+        ctx.addIssue({ code: 'custom', path: ['actions'], message: 'Choose a send or notification action' });
     }
     if (rule.trigger !== 'schedule' && ['selected', 'people', 'groups'].includes(rule.scope) && !rule.include.length)
       ctx.addIssue({ code: 'custom', path: ['include'], message: 'Select a conversation' });
@@ -66,7 +68,11 @@ export const ruleSchema = z
         ctx.addIssue({ code: 'custom', path: ['include'], message: 'Invalid conversation' });
     }
     rule.actions.forEach((action, index) => {
-      if (action.kind === 'send' && !peer.safeParse(action.target).success)
+      if (
+        action.kind === 'send' &&
+        !(action.target === messageAuthor && rule.trigger !== 'schedule') &&
+        !peer.safeParse(action.target).success
+      )
         ctx.addIssue({ code: 'custom', path: ['actions', index, 'target'], message: 'Select a destination' });
       if (action.kind === 'reply' && rule.trigger === 'schedule')
         ctx.addIssue({ code: 'custom', path: ['actions', index, 'kind'], message: 'Choose a scheduled action' });
@@ -158,6 +164,48 @@ const formats = {
   code: 'code',
 } as const;
 type Format = (typeof formats)[keyof typeof formats];
+type Entity =
+  { type: Format; offset: number; length: number } | { type: 'text_link'; offset: number; length: number; url: string };
+const profileFields = new Set(['sender.username', 'chat.username']);
+
+/** Telegram usernames are 4–32 characters. A text link stays clickable inside other formatting. */
+function profileMention(value: string) {
+  const name = value.trim().replace(/^@+/, '');
+  if (!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(name)) return;
+  return { label: '@' + name, url: 'https://t.me/' + name };
+}
+
+function appendPlaceholders(token: string, values: Record<string, string>, text: string, entities: Entity[]) {
+  const room = 4096 - text.length;
+  if (room <= 0) return text;
+  let chunk = '';
+  const links: { offset: number; length: number; url: string }[] = [];
+  const pattern = /\[([^\]]+)\]/g;
+  let last = 0;
+  for (let match = pattern.exec(token); match; match = pattern.exec(token)) {
+    chunk += token.slice(last, match.index);
+    last = match.index + match[0].length;
+    const key = match[1]!;
+    const known = Object.hasOwn(values, key);
+    const raw = known ? values[key]! : match[0];
+    const mention = known && profileFields.has(key) ? profileMention(raw) : undefined;
+    if (!mention) {
+      chunk += raw;
+      continue;
+    }
+    if (chunk.endsWith('@') && !links.some((link) => link.offset + link.length === chunk.length))
+      chunk = chunk.slice(0, -1);
+    links.push({ offset: chunk.length, length: mention.label.length, url: mention.url });
+    chunk += mention.label;
+  }
+  chunk += token.slice(last);
+  const visible = chunk.slice(0, room);
+  for (const link of links) {
+    if (link.offset + link.length <= visible.length)
+      entities.push({ type: 'text_link', offset: text.length + link.offset, length: link.length, url: link.url });
+  }
+  return text + visible;
+}
 
 export function formatMessage(template: string, values: Record<string, string>) {
   const tokens = template.split(/(<\/?(?:b|i|u|s|tg-spoiler|blockquote|code)>)/g);
@@ -177,10 +225,10 @@ export function formatMessage(template: string, values: Record<string, string>) 
   }
   let text = '';
   const offsets = new Map<number, number>();
-  const entities: { type: Format; offset: number; length: number }[] = [];
+  const entities: Entity[] = [];
   tokens.forEach((token, i) => {
     const partner = pairs.get(i);
-    if (partner === undefined) text += renderText(token, values).slice(0, 4096 - text.length);
+    if (partner === undefined) text = appendPlaceholders(token, values, text, entities);
     else if (partner > i) offsets.set(i, text.length);
     else {
       const offset = offsets.get(partner)!;

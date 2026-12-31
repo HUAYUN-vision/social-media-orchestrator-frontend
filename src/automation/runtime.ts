@@ -3,7 +3,7 @@ import { NewMessage, type NewMessageEvent } from 'teleproto/events/NewMessage';
 
 import { db } from '@/auth/server/database';
 
-import { localTime, matches, formatMessage, type Rule } from './model';
+import { messageAuthor, localTime, matches, formatMessage, type Rule } from './model';
 import { attachReminders } from './reminders';
 
 let initialized: ReturnType<typeof db> | undefined;
@@ -65,7 +65,8 @@ export function attachAutomations(owner: string, account: string, client: Telegr
     rule: Rule & { id: string },
     event: string,
     values: Record<string, string>,
-    msg?: NewMessageEvent,
+    source?: Api.Message,
+    eventMessage?: NewMessageEvent,
   ) {
     const conn = store();
     const { id, ...config } = rule;
@@ -88,15 +89,23 @@ export function attachAutomations(owner: string, account: string, client: Telegr
           blockquote: Api.MessageEntityBlockquote,
           code: Api.MessageEntityCode,
         };
+        const formattingEntities = entities.map((entity) =>
+          entity.type === 'text_link'
+            ? new Api.MessageEntityTextUrl({ offset: entity.offset, length: entity.length, url: entity.url })
+            : new types[entity.type]({ offset: entity.offset, length: entity.length }),
+        );
         const message = {
           message: text,
           parseMode: false as const,
-          ...(entities.length && {
-            formattingEntities: entities.map(({ type, offset, length }) => new types[type]({ offset, length })),
-          }),
+          ...(formattingEntities.length && { formattingEntities }),
         };
-        if (action.kind === 'reply') await msg!.reply(message);
-        else if (action.kind === 'send')
+        if (action.kind === 'reply') await eventMessage!.reply(message);
+        else if (action.kind === 'send' && action.target === messageAuthor) {
+          const peer = await source?.getInputSender();
+          if (!(peer instanceof Api.InputPeerUser || peer instanceof Api.InputPeerUserFromMessage))
+            throw Error('Message author unavailable');
+          await client.sendMessage(peer, message);
+        } else if (action.kind === 'send')
           await client.sendMessage(await resolveDestination(client, action.target), message);
         else {
           const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -104,7 +113,17 @@ export function attachAutomations(owner: string, account: string, client: Telegr
           const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: action.recipient || account, text, ...(entities.length && { entities }) }),
+            body: JSON.stringify({
+              chat_id: action.recipient || account,
+              text,
+              ...(entities.length && {
+                entities: entities.map((entity) =>
+                  entity.type === 'text_link'
+                    ? { type: entity.type, offset: entity.offset, length: entity.length, url: entity.url }
+                    : { type: entity.type, offset: entity.offset, length: entity.length },
+                ),
+              }),
+            }),
             signal: AbortSignal.timeout(15000),
           });
           if (!response.ok) throw Error();
@@ -149,6 +168,7 @@ export function attachAutomations(owner: string, account: string, client: Telegr
             ...clock(r, new Date(e.message.date * 1000)),
             ...messageValues(e.message, id, chat, sender),
           },
+          e.message,
           e,
         );
     },

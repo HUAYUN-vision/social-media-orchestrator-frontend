@@ -65,6 +65,31 @@ it('formats template markup while treating Telegram values as literal text', () 
   });
 });
 
+it('links a Telegram username to its profile', () => {
+  expect(formatMessage('user [sender.username]!', { 'sender.username': 'hexxayout' })).toEqual({
+    text: 'user @hexxayout!',
+    entities: [{ type: 'text_link', offset: 5, length: 10, url: 'https://t.me/hexxayout' }],
+  });
+  expect(formatMessage('<b>@[sender.username]</b>', { 'sender.username': '@Hexxayout' })).toEqual({
+    text: '@Hexxayout',
+    entities: [
+      { type: 'bold', offset: 0, length: 10 },
+      { type: 'text_link', offset: 0, length: 10, url: 'https://t.me/Hexxayout' },
+    ],
+  });
+  expect(formatMessage('[chat.username]', { 'chat.username': 'example_chat' })).toEqual({
+    text: '@example_chat',
+    entities: [{ type: 'text_link', offset: 0, length: 13, url: 'https://t.me/example_chat' }],
+  });
+  expect(formatMessage('[sender.username]', { 'sender.username': '' })).toEqual({ text: '', entities: [] });
+  expect(formatMessage('[sender.username]', { 'sender.username': 'no' })).toEqual({ text: 'no', entities: [] });
+  const filler = 'x'.repeat(4090);
+  expect(formatMessage(filler + '[sender.username]', { 'sender.username': 'hexxayout' })).toEqual({
+    text: filler + '@hexxa',
+    entities: [],
+  });
+});
+
 it('lets exclusions veto any positive keyword, including in whole-word and exclusion-only rules', () => {
   const filter = { ...rule, keywords: 'цена, тариф', excludeKeywords: 'не актуально, тест., тест' };
   const accepts = (text: string) => matches(filter, 'private', '1', text);

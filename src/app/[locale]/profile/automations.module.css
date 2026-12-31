@@ -92,6 +92,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.profileLink {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
 .messagePreview blockquote {
   margin: 0.25em 0;
   padding-inline-start: 0.75em;

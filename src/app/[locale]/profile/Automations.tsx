@@ -3,6 +3,7 @@ import { useLocale } from 'next-intl';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
+  messageAuthor,
   localTime,
   nextScheduledTime,
   matches,
@@ -20,6 +21,27 @@ import styles from './account.module.css';
 import form from './automations.module.css';
 import { useProtectedRequest } from './useProtectedRequest';
 
+function Format({
+  type,
+  children,
+}: {
+  type: 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'blockquote' | 'spoiler';
+  children: ReactNode;
+}) {
+  const Tag = (
+    {
+      bold: 'strong',
+      italic: 'em',
+      underline: 'u',
+      strikethrough: 's',
+      code: 'code',
+      blockquote: 'blockquote',
+      spoiler: 'span',
+    } as const
+  )[type];
+  return <Tag className={type === 'spoiler' ? form.spoiler : undefined}>{children}</Tag>;
+}
+
 function MessagePreview({ template, values }: { template: string; values: Record<string, string> }) {
   const { text, entities } = formatMessage(template, values);
   let index = 0;
@@ -32,19 +54,17 @@ function MessagePreview({ template, values }: { template: string; values: Record
       index++;
       nodes.push(text.slice(cursor, entity.offset));
       cursor = entity.offset + entity.length;
-      const Tag = {
-        bold: 'strong',
-        italic: 'em',
-        underline: 'u',
-        strikethrough: 's',
-        code: 'code',
-        blockquote: 'blockquote',
-        spoiler: 'span',
-      }[entity.type] as 'strong' | 'em' | 'u' | 's' | 'code' | 'blockquote' | 'span';
+      const children = content(entity.offset, cursor);
       nodes.push(
-        <Tag key={index} className={entity.type === 'spoiler' ? form.spoiler : undefined}>
-          {content(entity.offset, cursor)}
-        </Tag>,
+        entity.type === 'text_link' ? (
+          <a key={index} className={form.profileLink} href={entity.url} target="_blank" rel="noreferrer">
+            {children}
+          </a>
+        ) : (
+          <Format key={index} type={entity.type}>
+            {children}
+          </Format>
+        ),
       );
     }
     nodes.push(text.slice(cursor, end));
@@ -203,7 +223,10 @@ function HistoryPreview({
                   .map((a) => {
                     const target =
                       a.kind === 'reply' ? selected?.id : a.kind === 'notify' ? a.recipient || rule.account : a.target;
-                    const name = dialogs.find((d) => d.id === target)?.name || target;
+                    const name =
+                      target === messageAuthor
+                        ? t('Автору сообщения', 'Message author')
+                        : dialogs.find((d) => d.id === target)?.name || target;
                     return (
                       (a.kind === 'reply'
                         ? t('Ответить', 'Reply')
@@ -778,7 +801,9 @@ export function Automations({ owner }: { owner: string }) {
                           },
                         ]
                       : rule.actions.map((a) =>
-                          trigger === 'schedule' && a.kind === 'reply' ? { ...a, kind: 'send' } : a,
+                          trigger === 'schedule' && (a.kind === 'reply' || a.target === messageAuthor)
+                            ? { ...a, kind: 'send', target: '' }
+                            : a,
                         ),
                 });
               }}
@@ -1013,9 +1038,7 @@ export function Automations({ owner }: { owner: string }) {
                   onChange={(e) => change({ kind: e.target.value as typeof a.kind, target: '', recipient: undefined })}
                 >
                   {Object.entries(kinds)
-                    .filter(([k]) =>
-                      rule.trigger === 'reminder' ? k === 'notify' : rule.trigger !== 'schedule' || k !== 'reply',
-                    )
+                    .filter(([k]) => k !== 'reply' || (rule.trigger !== 'reminder' && rule.trigger !== 'schedule'))
                     .map(([k, l]) => (
                       <option key={k} value={k}>
                         {l}
@@ -1027,10 +1050,25 @@ export function Automations({ owner }: { owner: string }) {
                   <DialogPicker
                     field={field(`actions.${i}.target`)}
                     label={t('Куда отправить', 'Destination')}
-                    items={dialogs}
+                    items={
+                      rule.trigger === 'schedule'
+                        ? dialogs
+                        : [
+                            { id: messageAuthor, name: t('Автору сообщения', 'Message author'), kind: 'private' },
+                            ...dialogs,
+                          ]
+                    }
                     selected={[a.target]}
                     onChange={([target]) => change({ target })}
                   />
+                )}
+                {a.kind === 'send' && a.target === messageAuthor && (
+                  <p>
+                    {t(
+                      'Сообщение придёт автору в ЛС. Для анонимных сообщений и публикаций от имени канала отправка недоступна.',
+                      'The author receives a DM. Delivery is unavailable for anonymous messages and posts sent as a channel.',
+                    )}
+                  </p>
                 )}
                 {hint(`actions.${i}.target`, 'Выберите переписку для отправки.', 'Select a destination conversation.')}
                 {a.kind === 'notify' && (
