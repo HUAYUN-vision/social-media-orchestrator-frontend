@@ -18,6 +18,7 @@ import {
 } from '@/auth/model';
 import { ProviderIcon } from '@/auth/ProviderIcon';
 import { useSession } from '@/auth/SessionProvider';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 import { Toast, useToast } from '@/shared/ui/Toast';
 
 import styles from './account.module.css';
@@ -230,6 +231,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                   <ChevronDown size={18} aria-hidden="true" />
                 </button>
                 <div id="prompt-points" hidden={!expanded}>
+                  {busy && !prompt && <RequestProgress kind="saving" />}
                   <p>{t('asksHint')}</p>
                   {promptPoints.map((point) => {
                     const on = accountPrompts(account).includes(point);
@@ -369,6 +371,7 @@ export function Security({ id, sessions }: { id: string; sessions: boolean }) {
                   </p>
                 </>
               )}
+              {busy && <RequestProgress kind="processing" />}
               {needsCode(account, prompt) && <CodeField recovery={prompt.action === 'disable'} />}
               <div className={styles.actions}>
                 <button type="button" className={styles.button} disabled={busy} onClick={() => show()}>

@@ -10,6 +10,7 @@ import { ProviderIcon } from '@/auth/ProviderIcon';
 import { openProfile, RequireGuest } from '@/auth/RequireGuest';
 import { useSession } from '@/auth/SessionProvider';
 import { openTelegramOAuth, readTelegramInitData, subscribeTelegramInitData } from '@/auth/telegram-webapp';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 import { useToast } from '@/shared/ui/Toast';
 
 import styles from './page.module.css';
@@ -25,7 +26,13 @@ function onHashChange(listener: () => void) {
 
 export default function LoginPage() {
   return (
-    <RequireGuest pending={<main className={styles.main} aria-busy="true" />}>
+    <RequireGuest
+      pending={
+        <main className={styles.main} aria-busy="true">
+          <RequestProgress />
+        </main>
+      }
+    >
       <LoginForm />
     </RequireGuest>
   );
@@ -81,6 +88,7 @@ function LoginForm() {
       <section className={styles.card}>
         <h1>{t('title')}</h1>
         <p>{t('description')}</p>
+        {busy && <RequestProgress kind="processing" />}
         {providers.map((provider) => {
           const oauthReady = !offline && !signingOut && enabled?.includes(provider);
           if (provider === 'telegram') {
@@ -163,6 +171,7 @@ function VerifyLogin() {
       >
         <h1>{t('verify')}</h1>
         <CodeField recovery />
+        {busy && <RequestProgress kind="processing" />}
         {toastNode}
         <button className={styles.button} disabled={busy}>
           {t('confirm')}

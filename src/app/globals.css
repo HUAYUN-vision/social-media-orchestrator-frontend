@@ -70,3 +70,38 @@ a {
 ) {
   font-size: max(16px, 1rem);
 }
+
+:where(:has(> .request-spinner)) {
+  position: relative;
+}
+
+main[aria-busy='true']:has(> .request-spinner) {
+  min-height: calc(100dvh - 65px);
+}
+
+.request-spinner {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border: 3px solid color-mix(in srgb, var(--color-accent) 25%, var(--color-background));
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--color-background);
+  pointer-events: none;
+  animation: request-spin 800ms linear infinite;
+}
+
+@keyframes request-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .request-spinner {
+    animation: none;
+  }
+}

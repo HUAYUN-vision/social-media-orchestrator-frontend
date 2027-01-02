@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 
 import styles from './account.module.css';
 import { useProtectedRequest } from './useProtectedRequest';
@@ -78,6 +79,8 @@ export function Social({ id }: { id: string }) {
   return (
     <section className={styles.card}>
       {codeDialog}
+      {!status && !failed && !busy && <RequestProgress />}
+      {busy && !codeDialog && <RequestProgress kind="processing" />}
       <div className={`${styles.row} ${styles.head}`}>
         <NetworkAvatar network="telegram" />
         <div className={styles.detail}>

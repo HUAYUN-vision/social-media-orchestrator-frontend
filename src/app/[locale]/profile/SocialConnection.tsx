@@ -2,6 +2,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 
 import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 
 import styles from './account.module.css';
 import { useProtectedRequest } from './useProtectedRequest';
@@ -82,6 +83,8 @@ export function SocialConnection({ id, network }: { id: string; network: 'instag
   return (
     <section className={styles.card}>
       {codeDialog}
+      {!status && !loadError && !busy && <RequestProgress />}
+      {busy && !codeDialog && <RequestProgress kind="processing" />}
       <div className={styles.row}>
         <NetworkAvatar network={network} />
         <div className={styles.detail}>
@@ -100,7 +103,13 @@ export function SocialConnection({ id, network }: { id: string; network: 'instag
       {loadError && (
         <div>
           <p role="alert">{t('loadError')}</p>
-          <button className={styles.button} onClick={() => void load()}>
+          <button
+            className={styles.button}
+            onClick={() => {
+              setLoadError(false);
+              void load();
+            }}
+          >
             {t('retry')}
           </button>
         </div>

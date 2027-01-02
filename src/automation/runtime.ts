@@ -1,9 +1,12 @@
+import { openAsBlob } from 'node:fs';
+
 import { Api, type TelegramClient, utils } from 'teleproto';
 import { NewMessage, type NewMessageEvent } from 'teleproto/events/NewMessage';
 
 import { db } from '@/auth/server/database';
 
 import { initLists, publishFromLists } from './content-lists';
+import { maintainMedia } from './list-media';
 import { messageAuthor, localTime, matches, formatMessage, type Rule } from './model';
 import { attachReminders } from './reminders';
 
@@ -19,6 +22,7 @@ export function store() {
  CREATE TRIGGER IF NOT EXISTS reset_reminders AFTER UPDATE OF body ON automations WHEN OLD.body <> NEW.body BEGIN DELETE FROM reminder_waits WHERE rule=NEW.id; END;`);
   initLists(conn);
   initialized = conn;
+  maintainMedia(conn);
   return conn;
 }
 export function rules(owner: string, account?: string) {
@@ -119,7 +123,11 @@ export function attachAutomations(owner: string, account: string, client: Telegr
             if (file) {
               form = new FormData();
               form.set('chat_id', action.recipient || account);
-              form.set('document', new Blob([new Uint8Array(file)]), file.name);
+              form.set(
+                'document',
+                Buffer.isBuffer(file) ? new Blob([new Uint8Array(file)]) : await openAsBlob(file.path),
+                file.name,
+              );
               form.set('caption', text);
               form.set('caption_entities', JSON.stringify(entities));
             }
@@ -141,7 +149,7 @@ export function attachAutomations(owner: string, account: string, client: Telegr
                       ),
                     }),
                   }),
-                signal: AbortSignal.timeout(15000),
+                signal: AbortSignal.timeout(file ? 600000 : 15000),
               },
             );
             if (!response.ok) throw Error();

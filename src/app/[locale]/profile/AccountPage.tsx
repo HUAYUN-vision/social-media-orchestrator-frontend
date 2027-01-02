@@ -7,6 +7,7 @@ import { sections, type Section } from '@/auth/sections';
 import { useSession } from '@/auth/SessionProvider';
 import { PageLink } from '@/i18n/PageLink';
 import { NetworkAvatar } from '@/shared/ui/NetworkAvatar';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 
 import styles from './account.module.css';
 import { Automations } from './Automations';
@@ -20,7 +21,11 @@ export function AccountPage({ section, network }: { section: Section; network?: 
   const { user, restoring, offline } = useSession();
   const t = useTranslations('Account');
   if (restoring || !user) {
-    return <main className={styles.main} aria-busy="true" />;
+    return (
+      <main className={styles.main} aria-busy="true">
+        <RequestProgress />
+      </main>
+    );
   }
 
   return (

@@ -16,6 +16,7 @@ import {
 } from '@/automation/model';
 import { PageLink } from '@/i18n/PageLink';
 import { Avatar } from '@/shared/ui/Avatar/Avatar';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 
 import styles from './account.module.css';
 import form from './automations.module.css';
@@ -445,7 +446,7 @@ export function Automations({ owner }: { owner: string }) {
   const [data, setData] = useState<Data>(),
     [rule, setRule] = useState<Rule>(),
     [id, setId] = useState<string>(),
-    [dialogs, setDialogs] = useState<Dialog[]>([]),
+    [dialogResult, setDialogs] = useState<Dialog[]>(),
     [error, setError] = useState(false),
     [busy, setBusy] = useState(false),
     [reload, setReload] = useState(0),
@@ -455,6 +456,7 @@ export function Automations({ owner }: { owner: string }) {
   const editor = useRef<HTMLFormElement>(null);
   const [submitted, setSubmitted] = useState(false);
   const [remote, setRemote] = useState<{ field: string; result?: BotStatus }>();
+  const dialogs = dialogResult ?? [];
   const parsed = rule && ruleSchema.safeParse(rule);
   const invalidFields =
     parsed && !parsed.success
@@ -531,7 +533,7 @@ export function Automations({ owner }: { owner: string }) {
     setError(false);
     setSampleId('');
     setSample('');
-    setDialogs([]);
+    setDialogs(undefined);
     setRule({
       name: '',
       account: data?.accounts[0]?.telegramId || '',
@@ -620,6 +622,8 @@ export function Automations({ owner }: { owner: string }) {
     <section className={styles.card}>
       {codeDialog}
       <h2>{t('Автоматизации', 'Automations')}</h2>
+      {account && !dialogResult && !error && <RequestProgress />}
+      {busy && !rule && !codeDialog && <RequestProgress kind="saving" />}
       {error && (
         <p role="alert">
           {t(
@@ -667,7 +671,7 @@ export function Automations({ owner }: { owner: string }) {
                     resetValidation();
                     setId(r.id);
                     setRule(r);
-                    setDialogs([]);
+                    setDialogs(undefined);
                     setSampleId('');
                   }}
                 >
@@ -754,7 +758,7 @@ export function Automations({ owner }: { owner: string }) {
               {...field('account')}
               value={rule.account}
               onChange={(e) => {
-                setDialogs([]);
+                setDialogs(undefined);
                 setSampleId('');
                 patch({
                   account: e.target.value,

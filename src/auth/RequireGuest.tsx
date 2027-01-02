@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from 'react';
 import { getPathname, useRouter } from '@/i18n/navigation';
 import type { Locale } from '@/i18n/routing';
 import { useOnline } from '@/pwa/use-online';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 
 import { useSession } from './SessionProvider';
 
@@ -35,6 +36,13 @@ export function RequireGuest({ children, pending }: { children: ReactNode; pendi
     else router.replace(exit.href);
   }, [blocked, locale, online, router]);
 
-  if (restoring || blocked) return pending ?? <main aria-busy="true" />;
+  if (restoring || blocked)
+    return (
+      pending ?? (
+        <main aria-busy="true">
+          <RequestProgress />
+        </main>
+      )
+    );
   return children;
 }

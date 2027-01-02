@@ -6,6 +6,7 @@ import { requestAccount } from '@/auth/client';
 import type { User } from '@/auth/model';
 import { useSession } from '@/auth/SessionProvider';
 import { Avatar } from '@/shared/ui/Avatar/Avatar';
+import { RequestProgress } from '@/shared/ui/RequestProgress';
 import { useToast } from '@/shared/ui/Toast';
 
 import styles from './account.module.css';
@@ -123,6 +124,7 @@ export function ProfileForm({ user }: { user: User }) {
           }}
         />
       </label>
+      {busy && <RequestProgress kind="saving" />}
       {toastNode}
       <div className={styles.footer}>
         <button
